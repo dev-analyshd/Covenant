@@ -556,6 +556,7 @@ router.post("/verify", async (req, res) => {
       checks: {
         ...structuralChecks,
         sumcheck_binding_valid,
+        bn254_w1: bn254_w1_valid,          // alias for backwards compat
         bn254_w1_on_curve: bn254_w1_valid,
         bn254_w2_on_curve: bn254_w2_valid,
         bn254_w3_on_curve: bn254_w3_valid,

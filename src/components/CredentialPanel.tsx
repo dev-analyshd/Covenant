@@ -172,13 +172,21 @@ export default function CredentialPanel() {
     setProgress(80);
     await new Promise((r) => setTimeout(r, 1800));
 
-    // Step 7: Off-chain verification
+    // Step 7: Off-chain verification — proof failure is fatal; do not submit
     setProvingIdx(6);
+    let offChainOk = false;
     try {
       const verified = await verifyProofOffChain(proofResult.proof, proofResult.publicInputs, "compliance");
       setOffChainVerified(verified.valid);
+      offChainOk = verified.valid;
     } catch {
       setOffChainVerified(null);
+    }
+
+    if (!offChainOk) {
+      setError("Off-chain verification failed — proof did not pass structural and pairing checks. Credential not submitted.");
+      setStep("form");
+      return;
     }
 
     setProgress(100);

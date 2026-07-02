@@ -39,9 +39,16 @@ app.use(express.urlencoded({ extended: true, limit: "100kb" }));
 
 // ── Rate limiting ────────────────────────────────────────────────────────────
 // Proof generation involves BN254 scalar multiplications — cost-limit it.
+// PROVE_RATE_LIMIT env var overrides the default (useful for dev/test runs).
+// Must be a finite positive integer ≤ 10000; falls back to 60 on invalid input.
+const _rawLimit = Number(process.env.PROVE_RATE_LIMIT);
+const PROVE_MAX = Number.isFinite(_rawLimit) && _rawLimit > 0 && Number.isInteger(_rawLimit) && _rawLimit <= 10000
+  ? _rawLimit
+  : 60;
+
 const proveRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000,  // 15 minutes
-  max: 60,                    // 60 proof requests per window per IP
+  max: PROVE_MAX,             // default 60; override with PROVE_RATE_LIMIT env var
   standardHeaders: "draft-8",
   legacyHeaders: false,
   message: { error: "Too many proof requests — please wait before retrying" },

@@ -100,13 +100,21 @@ export default function SettlementPanel() {
     const publicInputs = settlementProof.publicInputs;
     setProgress(70);
 
-    // Step 5: off-chain verification
+    // Step 5: off-chain verification — proof failure is fatal; do not broadcast
     setProvingIdx(5);
+    let offChainOk = false;
     try {
       const verified = await verifyProofOffChain(proofHex, publicInputs, "settlement");
       setOffChainVerified(verified.valid);
+      offChainOk = verified.valid;
     } catch {
       setOffChainVerified(null);
+    }
+
+    if (!offChainOk) {
+      setError("Off-chain verification failed — settlement proof did not pass structural and pairing checks. Payment not broadcast.");
+      setStep("form");
+      return;
     }
 
     setProgress(90);

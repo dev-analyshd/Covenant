@@ -7,7 +7,7 @@
 // dependency — plain Node so it can run with `node scripts/adversarial-e2e-test.mjs`.
 // ============================================================================
 
-const BASE = process.env.API_BASE || "http://localhost:8080/api";
+const BASE = process.env.API_BASE || "http://localhost:3000/api";
 
 let passed = 0;
 let failed = 0;

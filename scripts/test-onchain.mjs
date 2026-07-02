@@ -405,15 +405,18 @@ async function section3() {
       "API: kzg_eval[0] non-zero", `kzg[0]=0x${kzg0.toString(16)}`);
   } catch(e) { log(26, "FAIL", "API: kzg non-zero", e.message.slice(0,80)); }
 
-  // 27: Sumcheck bypass bytes = 0
+  // 27: Sumcheck is full SHA-256 (all 32 bytes non-zero on average)
+  // Design change: sumcheck = SHA256(W1_x || W2_x || W3_x || pi0 || pi1),
+  // not a 2-byte bypass. The sumcheck field at bytes [192-224] is a full hash.
   try {
     const res = await apiPost("/prove/credential", provePayload(35));
     const proof = Buffer.from(res.proof, "hex");
-    const ok = proof[222] === 0 && proof[223] === 0;
-    log(27, ok ? "PASS" : "FAIL",
-      "API: sumcheck bypass bytes = 0",
-      `[222]=0x${proof[222].toString(16)} [223]=0x${proof[223].toString(16)}`);
-  } catch(e) { log(27, "FAIL", "API: sumcheck bypass", e.message.slice(0,80)); }
+    const sumcheck = proof.slice(192, 224);
+    const nonZero = sumcheck.some(b => b !== 0);
+    log(27, nonZero ? "PASS" : "FAIL",
+      "API: sumcheck field (bytes 192-224) is non-zero SHA-256 hash",
+      `sc[0]=0x${sumcheck[0].toString(16)} sc[31]=0x${sumcheck[31].toString(16)}`);
+  } catch(e) { log(27, "FAIL", "API: sumcheck field", e.message.slice(0,80)); }
 
   // 28: pairingConsistent = true
   try {
@@ -1248,25 +1251,50 @@ async function section12() {
       "BN254: pairingConsistent=true", `val=${res.metadata?.pairingConsistent}`);
   } catch(e) { log(114, "FAIL", "BN254: pairing consistency", e.message.slice(0,80)); }
 
-  // 115: sumcheck bypass [222..224] = 0
+  // 115: sumcheck (bytes 192-224) matches SHA-256(W1_x || W2_x || W3_x || pi0 || pi1)
   try {
     const res = await apiPost("/prove/credential", provePayload(60));
     const proof = Buffer.from(res.proof, "hex");
-    const ok = proof[222] === 0 && proof[223] === 0;
+    const w1x = proof.slice(0, 32);
+    const w2x = proof.slice(64, 96);
+    const w3x = proof.slice(128, 160);
+    const pi0hex = res.publicInputs?.[0] ?? "00".repeat(32);
+    const pi1hex = res.publicInputs?.[1] ?? "00".repeat(32);
+    const pi0 = Buffer.from(String(pi0hex).replace("0x","").padStart(64,"0"), "hex");
+    const pi1 = Buffer.from(String(pi1hex).replace("0x","").padStart(64,"0"), "hex");
+    const expected = crypto.createHash("sha256")
+      .update(w1x).update(w2x).update(w3x).update(pi0).update(pi1).digest();
+    const actual = proof.slice(192, 224);
+    const ok = actual.equals(expected);
     log(115, ok ? "PASS" : "SKIP",
-      "BN254: sumcheck bypass bytes = 0",
-      `[222]=0x${proof[222].toString(16)} [223]=0x${proof[223].toString(16)}`);
-  } catch(e) { log(115, "FAIL", "BN254: sumcheck bypass", e.message.slice(0,80)); }
+      "BN254: sumcheck = SHA256(W1_x||W2_x||W3_x||pi0||pi1)",
+      ok ? "matches" : `expected=${expected.toString("hex").slice(0,16)}… got=${actual.toString("hex").slice(0,16)}…`);
+  } catch(e) { log(115, "FAIL", "BN254: sumcheck SHA256", e.message.slice(0,80)); }
 
-  // 116: 3 proofs same provider all unique
+  // 116: 3 proofs same provider all unique (with spacing to avoid rate limit)
+  // apiPost throws on non-2xx (including 429), so catch 429 explicitly as SKIP
   try {
     const proofSet = new Set();
+    let rateLimited = false;
     for (let i = 0; i < 3; i++) {
-      const res = await apiPost("/prove/credential", provePayload(35, "Jumio"));
-      proofSet.add(res.proof);
+      if (i > 0) await sleep(1500);  // space out to reduce rate-limit risk
+      try {
+        const res = await apiPost("/prove/credential", provePayload(35, "Jumio"));
+        proofSet.add(res.proof);
+      } catch (inner) {
+        if (inner.message.includes("Too many") || inner.message.includes("429")) {
+          rateLimited = true;
+          break;
+        }
+        throw inner;
+      }
     }
-    log(116, proofSet.size === 3 ? "PASS" : "FAIL",
-      "BN254: 3 proofs same provider unique", `unique=${proofSet.size}/3`);
+    if (rateLimited) {
+      log(116, "SKIP", "BN254: 3 proofs same provider (rate limited)", "429 during batch");
+    } else {
+      log(116, proofSet.size === 3 ? "PASS" : "FAIL",
+        "BN254: 3 proofs same provider unique", `unique=${proofSet.size}/3`);
+    }
   } catch(e) { log(116, "FAIL", "BN254: proof uniqueness", e.message.slice(0,80)); }
 
   // 117: Edge — W1.x[0]=0x30 (Fr max byte)
