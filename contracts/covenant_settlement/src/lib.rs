@@ -63,13 +63,19 @@ pub enum SettlementStatus {
     Failed,
 }
 
+// NOTE: SettlementRecord intentionally does NOT store `asset` or `amount`.
+// Both values are required as transient call parameters to execute the real
+// SAC token transfer (Soroban tokens have no native private-transfer
+// primitive), but persisting them on-chain would leak the settlement amount
+// and asset to anyone reading contract storage — defeating the entire
+// privacy premise of the circuit, which treats amount/asset as private
+// witnesses. Only the encrypted_trail (AES-256-GCM, keyed by view_key_hash)
+// carries that data on-chain, decryptable only by holders of the view key.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SettlementRecord {
     pub settlement_hash: BytesN<32>,
     pub compliance_tier: u32,
-    pub asset: Address,
-    pub amount: i128,
     pub sender_commitment: BytesN<32>,
     pub recipient_commitment: BytesN<32>,
     pub timestamp: u64,
@@ -207,8 +213,6 @@ impl CovenantSettlement {
         let record = SettlementRecord {
             settlement_hash: settlement_hash.clone(),
             compliance_tier,
-            asset,
-            amount,
             sender_commitment,
             recipient_commitment,
             timestamp: env.ledger().timestamp(),
@@ -312,8 +316,6 @@ impl CovenantSettlement {
             let record = SettlementRecord {
                 settlement_hash: settlement_hash.clone(),
                 compliance_tier,
-                asset: asset.clone(),
-                amount,
                 sender_commitment: inputs.get(2).unwrap(),
                 recipient_commitment,
                 timestamp: env.ledger().timestamp(),

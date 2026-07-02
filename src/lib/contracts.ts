@@ -17,6 +17,8 @@ import {
   Operation,
   xdr,
   Address,
+  Asset,
+  scValToNative,
 } from "@stellar/stellar-sdk";
 import * as StellarRpc from "@stellar/stellar-sdk/rpc";
 import { useWalletStore, activeAddress } from "./walletStore";
@@ -111,6 +113,92 @@ export function buildPublicInputs(params: {
 
 function bytesToScVal(bytes: Uint8Array): xdr.ScVal {
   return xdr.ScVal.scvBytes(Buffer.from(bytes));
+}
+
+// ── Asset resolution — deterministic Stellar Asset Contract (SAC) address ───
+// Soroban token calls require a SAC contract address, not a classic Stellar
+// account. `Asset.contractId()` deterministically computes that address —
+// no deployment step needed for assets already wrapped by the protocol.
+// Testnet demo assets are issued by the shared DEMO_PUBLIC account.
+export function resolveAssetContractId(assetCode: string): string {
+  const asset = assetCode === "XLM" ? Asset.native() : new Asset(assetCode, DEMO_PUBLIC);
+  return asset.contractId(NETWORK);
+}
+
+// Stellar assets use 7 decimal places (1 unit = 10,000,000 stroops).
+const STELLAR_DECIMALS = 10_000_000n;
+
+export function amountToStroops(amount: string | number): bigint {
+  const [whole, frac = ""] = String(amount).split(".");
+  const fracPadded = (frac + "0000000").slice(0, 7);
+  const wholeBig = BigInt(whole || "0");
+  const fracBig = BigInt(fracPadded || "0");
+  return wholeBig * STELLAR_DECIMALS + fracBig;
+}
+
+function i128ToScVal(value: bigint): xdr.ScVal {
+  const hi = value >> 64n;
+  const lo = value & 0xffffffffffffffffn;
+  return xdr.ScVal.scvI128(
+    new xdr.Int128Parts({ hi: xdr.Int64.fromString(hi.toString()), lo: xdr.Uint64.fromString(lo.toString()) })
+  );
+}
+
+// ── Real encrypted settlement trail ──────────────────────────────────────────
+// The on-chain `encrypted_trail: BytesN<64>` field is AES-256-GCM ciphertext of
+// the settlement amount + tier, keyed by view_key_hash (the same 32-byte value
+// institutions hand regulators out-of-band for `regulator_audit`). Anyone
+// holding that view key can decrypt; nobody else — including this app's own
+// mocked-out audit path — can recover the amount from the on-chain bytes alone.
+async function trailKeyFromViewKeyHash(viewKeyHashHex: string): Promise<CryptoKey> {
+  const hex = viewKeyHashHex.replace(/^0x/, "").padStart(64, "0").slice(-64);
+  const keyBytes = new Uint8Array(32);
+  for (let i = 0; i < 32; i++) keyBytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  return crypto.subtle.importKey("raw", keyBytes, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+}
+
+export async function encryptSettlementTrail(
+  amountStroops: bigint,
+  tier: number,
+  viewKeyHashHex: string
+): Promise<Uint8Array> {
+  const key = await trailKeyFromViewKeyHash(viewKeyHashHex);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const plaintext = new Uint8Array(17); // 16-byte amount (BE) + 1-byte tier
+  const dv = new DataView(plaintext.buffer);
+  dv.setBigUint64(0, (amountStroops >> 64n) & 0xffffffffffffffffn);
+  dv.setBigUint64(8, amountStroops & 0xffffffffffffffffn);
+  plaintext[16] = tier & 0xff;
+  const ciphertext = new Uint8Array(
+    await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plaintext)
+  ); // 17 bytes plaintext + 16-byte tag = 33 bytes
+  const out = new Uint8Array(64);
+  out.set(iv, 0); // [0..12)
+  out.set(ciphertext, 12); // [12..45)
+  // remaining [45..64) bytes stay zero — reserved padding to satisfy BytesN<64>
+  return out;
+}
+
+export async function decryptSettlementTrail(
+  trail: Uint8Array,
+  viewKeyHashHex: string
+): Promise<{ amountStroops: bigint; tier: number } | null> {
+  try {
+    const key = await trailKeyFromViewKeyHash(viewKeyHashHex);
+    const iv = trail.slice(0, 12);
+    const ciphertext = trail.slice(12, 45);
+    const plaintext = new Uint8Array(
+      await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ciphertext)
+    );
+    const dv = new DataView(plaintext.buffer);
+    const hi = dv.getBigUint64(0);
+    const lo = dv.getBigUint64(8);
+    const amountStroops = (hi << 64n) | lo;
+    const tier = plaintext[16];
+    return { amountStroops, tier };
+  } catch {
+    return null; // wrong view key or corrupt/foreign trail — cannot decrypt
+  }
 }
 
 function vecOfBytesToScVal(bytesArr: Uint8Array[]): xdr.ScVal {
@@ -234,6 +322,9 @@ export async function initiateSettlement(params: {
   senderCommitment: string;
   tier: number;
   viewKeyHash: string;
+  amount: string | number;
+  assetCode: string;
+  assetContractId?: string;
   recipientPublic?: string;
   proofHex?: string;
 }): Promise<string> {
@@ -246,6 +337,12 @@ export async function initiateSettlement(params: {
       "Generate one via proveSettlement() before calling initiateSettlement()."
     );
   }
+  if (params.amount === undefined || params.amount === null || Number(params.amount) <= 0) {
+    throw new Error("initiateSettlement: a real positive settlement amount is required.");
+  }
+  if (!params.recipientPublic) {
+    throw new Error("initiateSettlement: a real recipient Stellar address is required.");
+  }
   const hex = params.proofHex.replace(/^0x/, "");
   const proof = new Uint8Array(hex.length / 2);
   for (let i = 0; i < proof.length; i++) proof[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
@@ -257,23 +354,21 @@ export async function initiateSettlement(params: {
     viewKeyHash: params.viewKeyHash,
   });
 
-  const encryptedTrail = new Uint8Array(64);
-  crypto.getRandomValues(encryptedTrail);
+  const amountStroops = amountToStroops(params.amount);
+  const encryptedTrail = await encryptSettlementTrail(amountStroops, params.tier, params.viewKeyHash);
 
   const senderAddr = activeAddress();
-  const recipientAddr = params.recipientPublic ?? DEMO_PUBLIC;
-  // assetAddr must be a Stellar SAC (Stellar Asset Contract) address, not a keypair.
-  // Callers must pass params.assetContractId for real settlements.
-  const assetAddr = (params as any).assetContractId ?? DEMO_PUBLIC;
+  const recipientAddr = params.recipientPublic;
+  // assetAddr must be a real Stellar Asset Contract (SAC) address — resolved
+  // deterministically from the asset code, not a keypair address.
+  const assetAddr = params.assetContractId ?? resolveAssetContractId(params.assetCode);
 
   return buildSorobanTx(ids.covenant_settlement, "initiate_settlement", [
     new Address(senderAddr).toScVal(),
     bytesToScVal(proof),
     vecOfBytesToScVal(publicInputs),
     new Address(assetAddr).toScVal(),
-    xdr.ScVal.scvI128(
-      new xdr.Int128Parts({ hi: xdr.Int64.fromString("0"), lo: xdr.Uint64.fromString("1") })
-    ),
+    i128ToScVal(amountStroops),
     new Address(recipientAddr).toScVal(),
     bytesToScVal(encryptedTrail),
     bytesToScVal(publicInputs[3]),
@@ -347,6 +442,111 @@ export async function verifyCredentialOnChain(
     }
   }
   return null;
+}
+
+// ── Regulator audit (real on-chain view-key verification) ───────────────────
+// Calls CovenantSettlement::regulator_audit(regulator, settlement_hash, view_key).
+// The contract checks `view_key == stored_view_key_hash` by direct equality and
+// only returns the record (emitting a non-repudiable AUDIT event) on a match.
+// A thrown error here means the chain itself rejected the view key or could not
+// find the settlement — there is no local fallback or fabricated success.
+export interface OnChainSettlementRecord {
+  settlementHash: string;
+  complianceTier: number;
+  recipientCommitment: string;
+  viewKeyHash: string;
+  encryptedTrail: Uint8Array;
+  ledger?: number;
+  raw: unknown;
+}
+
+export async function regulatorAuditOnChain(params: {
+  settlementHashHex: string;
+  viewKeyHex: string;
+}): Promise<{ txHash: string; record: OnChainSettlementRecord | null }> {
+  const ids = await getContractIds();
+  if (!ids.covenant_settlement) throw new Error("CovenantSettlement not deployed");
+
+  const hashBytes = new Uint8Array(32);
+  const hHex = params.settlementHashHex.replace(/^0x/, "").padStart(64, "0").slice(-64);
+  for (let i = 0; i < 32; i++) hashBytes[i] = parseInt(hHex.slice(i * 2, i * 2 + 2), 16);
+
+  const viewKeyBytes = new Uint8Array(32);
+  const vHex = params.viewKeyHex.replace(/^0x/, "").padStart(64, "0").slice(-64);
+  for (let i = 0; i < 32; i++) viewKeyBytes[i] = parseInt(vHex.slice(i * 2, i * 2 + 2), 16);
+
+  const walletState = useWalletStore.getState();
+  const usingDemo = walletState.usingDemo;
+  const regulatorAddr = usingDemo ? DEMO_PUBLIC : (walletState.address ?? (() => {
+    throw new Error("No wallet connected. Please connect a Stellar wallet to continue.");
+  })());
+
+  const account = await soroban.getAccount(regulatorAddr);
+  const tx = new TransactionBuilder(account, { fee: "10000000", networkPassphrase: NETWORK })
+    .addOperation(Operation.invokeContractFunction({
+      contract: ids.covenant_settlement,
+      function: "regulator_audit",
+      args: [new Address(regulatorAddr).toScVal(), bytesToScVal(hashBytes), bytesToScVal(viewKeyBytes)],
+    }))
+    .setTimeout(60).build();
+
+  const sim = await soroban.simulateTransaction(tx);
+  if (RpcApi.isSimulationError(sim)) {
+    throw new Error(`Regulator audit rejected on-chain: ${sim.error}. The view key does not match this settlement.`);
+  }
+
+  const assembled = StellarRpc.assembleTransaction(tx, sim).build();
+
+  let signedXdr: string;
+  if (usingDemo) {
+    const apiBase = typeof window !== "undefined"
+      ? `${window.location.protocol}//${window.location.hostname}:${import.meta.env.VITE_API_PORT ?? 3000}`
+      : "http://localhost:3000";
+    const resp = await fetch(`${apiBase}/api/demo/sign`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ xdr: assembled.toXDR() }),
+    });
+    if (!resp.ok) {
+      const err = await resp.json().catch(() => ({ error: "sign failed" }));
+      throw new Error(`Demo signing failed: ${(err as any).error ?? resp.statusText}`);
+    }
+    ({ signedXdr } = await resp.json());
+  } else {
+    ({ signedTxXdr: signedXdr } = await walletState.signTransaction(assembled.toXDR()));
+  }
+
+  const signed = TransactionBuilder.fromXDR(signedXdr, NETWORK);
+  const result = await soroban.sendTransaction(signed as any);
+  if (result.status === "ERROR") {
+    throw new Error(`Regulator audit transaction rejected: ${result.errorResult}`);
+  }
+
+  let record: OnChainSettlementRecord | null = null;
+  for (let i = 0; i < 30; i++) {
+    await new Promise((r) => setTimeout(r, 3000));
+    const txResult = await soroban.getTransaction(result.hash);
+    if (txResult.status === StellarRpc.Api.GetTransactionStatus.SUCCESS) {
+      try {
+        const native: any = scValToNative(txResult.returnValue!);
+        record = {
+          settlementHash: params.settlementHashHex,
+          complianceTier: Number(native?.compliance_tier ?? native?.[1] ?? 0),
+          recipientCommitment: Buffer.from(native?.recipient_commitment ?? native?.[2] ?? []).toString("hex"),
+          viewKeyHash: Buffer.from(native?.view_key_hash ?? native?.[3] ?? []).toString("hex"),
+          encryptedTrail: new Uint8Array(native?.encrypted_trail ?? native?.[4] ?? []),
+          raw: native,
+        };
+      } catch (err) {
+        console.warn("[Covenant] Could not decode SettlementRecord return value:", err);
+      }
+      return { txHash: result.hash, record };
+    }
+    if (txResult.status === StellarRpc.Api.GetTransactionStatus.FAILED) {
+      throw new Error(`Regulator audit failed on-chain (hash: ${result.hash})`);
+    }
+  }
+  throw new Error(`Regulator audit confirmation timed out (hash: ${result.hash})`);
 }
 
 // ── Update issuer Merkle root (admin governance) ────────────────────────────

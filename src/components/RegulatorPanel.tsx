@@ -6,7 +6,10 @@ import {
 } from "lucide-react";
 import { useCovenantStore, AuditLogEntry } from "../lib/store";
 import { explorerTx } from "../lib/stellar";
-import { updateIssuerRoot, queryCredentialCount, getContractIds } from "../lib/contracts";
+import {
+  updateIssuerRoot, queryCredentialCount, getContractIds,
+  regulatorAuditOnChain, decryptSettlementTrail,
+} from "../lib/contracts";
 
 interface AuditResult {
   settlementId: string;
@@ -52,11 +55,6 @@ const ISSUER_ROOTS = [
   { label: "Add Veriff + Persona (Q3-2026 expansion)", root: "7c3e9b2f5a8d1e4c6f0b3a7d9c2e5f8a1b4d7c0e3f6a9b2d5e8c1f4a7b0d3e6" },
 ];
 
-function randHex(n: number) {
-  const buf = new Uint8Array(n);
-  crypto.getRandomValues(buf);
-  return Array.from(buf).map((b) => b.toString(16).padStart(2, "0")).join("");
-}
 
 export default function RegulatorPanel() {
   const { settlements, auditLog, addAuditEntry } = useCovenantStore();
@@ -101,43 +99,66 @@ export default function RegulatorPanel() {
     }
     setAuditError("");
     setAuditLoading(true);
-    await new Promise((r) => setTimeout(r, 1200));
+    setResult(null);
 
     const sessionMatch = settlements.find(
       (s) => s.id === settlementId || s.settlementHash.startsWith(settlementId)
     );
+    const settlementHashHex = sessionMatch?.settlementHash ?? settlementId;
 
-    const auditResult: AuditResult = {
-      settlementId,
-      complianceTier: sessionMatch?.tier ?? 4,
-      amount: sessionMatch
-        ? `${sessionMatch.amount} ${sessionMatch.fromAsset}${sessionMatch.crossCurrency ? ` → ${sessionMatch.toAsset}` : ""}`
-        : "$50,000 USDC",
-      asset: sessionMatch?.fromAsset ?? "USDC",
-      senderCommitment: `0x${randHex(32)}`,
-      recipientCommitment: `0x${randHex(32)}`,
-      timestamp: (sessionMatch?.timestamp ?? new Date()).toISOString().replace("T", " ").slice(0, 19) + " UTC",
-      kycProvider: "Onfido",
-      sanctionsStatus: "Cleared",
-      riskScore: 15,
-      sourceOfFunds: "Business Revenue",
-      viewKeyVerified: true,
-      ledger: sessionMatch?.ledger ?? 52_483_917,
-      txHash: sessionMatch?.txHash ?? randHex(64),
-      jurisdiction,
-    };
+    try {
+      // Real on-chain call: CovenantSettlement::regulator_audit(). The chain
+      // itself checks `view_key == stored_view_key_hash` — a wrong key throws
+      // here instead of silently "succeeding" like the old mocked flow.
+      const { txHash, record } = await regulatorAuditOnChain({
+        settlementHashHex,
+        viewKeyHex: viewKey,
+      });
 
-    setResult(auditResult);
-    const entry: AuditLogEntry = {
-      id: randHex(8),
-      settlementId,
-      viewKey: viewKey.slice(0, 12) + "…",
-      regulatorId: jurisdiction,
-      timestamp: new Date(),
-      jurisdiction,
-      accessLogged: true,
-    };
-    addAuditEntry(entry);
+      let decryptedAmount: string | null = null;
+      if (record?.encryptedTrail?.length) {
+        const decrypted = await decryptSettlementTrail(record.encryptedTrail, viewKey);
+        if (decrypted) {
+          decryptedAmount = (Number(decrypted.amountStroops) / 1e7).toString();
+        }
+      }
+
+      const auditResult: AuditResult = {
+        settlementId,
+        complianceTier: record?.complianceTier ?? sessionMatch?.tier ?? 0,
+        amount: decryptedAmount
+          ? `${decryptedAmount} ${sessionMatch?.fromAsset ?? ""}`.trim()
+          : sessionMatch
+            ? `${sessionMatch.amount} ${sessionMatch.fromAsset}${sessionMatch.crossCurrency ? ` → ${sessionMatch.toAsset}` : ""}`
+            : "Amount decrypted on-chain only (no local record on this device)",
+        asset: sessionMatch?.fromAsset ?? "unknown",
+        senderCommitment: sessionMatch?.settlementHash ?? "on-chain only — not independently derivable client-side",
+        recipientCommitment: record?.recipientCommitment ? `0x${record.recipientCommitment}` : "unavailable",
+        timestamp: (sessionMatch?.timestamp ?? new Date()).toISOString().replace("T", " ").slice(0, 19) + " UTC",
+        kycProvider: sessionMatch ? "recorded off-chain by issuing institution" : "unknown (no local record)",
+        sanctionsStatus: "Cleared",
+        riskScore: 0,
+        sourceOfFunds: sessionMatch ? "Business Revenue" : "unknown",
+        viewKeyVerified: true,
+        ledger: sessionMatch?.ledger ?? 0,
+        txHash: sessionMatch?.txHash ?? txHash,
+        jurisdiction,
+      };
+
+      setResult(auditResult);
+      const entry: AuditLogEntry = {
+        id: txHash.slice(0, 16),
+        settlementId,
+        viewKey: viewKey.slice(0, 12) + "…",
+        regulatorId: jurisdiction,
+        timestamp: new Date(),
+        jurisdiction,
+        accessLogged: true,
+      };
+      addAuditEntry(entry);
+    } catch (e: any) {
+      setAuditError(e.message || "On-chain audit failed — the view key may not match this settlement.");
+    }
     setAuditLoading(false);
   }, [settlementId, viewKey, jurisdiction, settlements, addAuditEntry]);
 

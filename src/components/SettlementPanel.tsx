@@ -152,6 +152,8 @@ export default function SettlementPanel() {
         senderCommitment,
         tier: bestTier || 3,
         viewKeyHash,
+        amount: form.amount,
+        assetCode: form.fromAsset,
         recipientPublic: form.recipient,
         proofHex: proofHex,
       });

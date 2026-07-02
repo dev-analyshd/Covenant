@@ -146,6 +146,8 @@ export const useSettlementStore = create<SettlementFormState>((set, get) => ({
         senderCommitment: "0x" + settlementWitness.senderCommitment,
         tier,
         viewKeyHash: "0x" + settlementWitness.viewKeyHash,
+        amount: numAmount,
+        assetCode: asset,
         recipientPublic: recipient,
         proofHex,
       });
