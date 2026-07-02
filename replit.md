@@ -2,12 +2,21 @@
 
 Covenant enables institutions to execute cross-border stablecoin settlements on Stellar with zero-knowledge compliance verification: prove KYC, sanctions clearance, and risk scores without revealing identity — auditable by regulators on demand.
 
-## Run & Operate
+## Replit Setup
 
-- `PORT=3000 pnpm --filter @workspace/api-server run dev` — run the API server (port 3000)
-- `PORT=5000 BASE_PATH=/ API_PORT=3000 pnpm --filter @workspace/covenant run dev` — run frontend (port 5000)
-- `pnpm run typecheck` — full typecheck across all packages
-- `pnpm run build` — typecheck + build all packages
+Install dependencies (first time or after pulling):
+```bash
+pnpm install
+cd artifacts/api-server && pnpm install && pnpm run build && cd ../..
+```
+
+Two workflows must be running:
+- **Start application** — `PORT=5000 BASE_PATH=/ API_PORT=3000 ./node_modules/.bin/vite --config vite.config.ts --host 0.0.0.0` (frontend, port 5000)
+- **API Server** — `PORT=3000 node --enable-source-maps /home/runner/workspace/artifacts/api-server/dist/index.mjs` (API, port 3000; must build first)
+
+Other commands:
+- `pnpm run typecheck` — typecheck the frontend
+- `cd artifacts/api-server && pnpm run build` — rebuild API server after changes
 
 ## Stack
 
