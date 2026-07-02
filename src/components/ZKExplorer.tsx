@@ -1,7 +1,8 @@
 import { useState } from "react";
 import {
   Cpu, Code2, GitBranch, Zap, Shield, Lock, ExternalLink,
-  ChevronDown, ChevronUp, CheckCircle2, BookOpen, Server, Activity
+  ChevronDown, ChevronUp, CheckCircle2, BookOpen, Server, Activity,
+  Globe, Key, Users, AlertTriangle
 } from "lucide-react";
 import { useCovenantStore } from "../lib/store";
 
@@ -218,6 +219,115 @@ export default function ZKExplorer() {
               Production path: run a Powers-of-Tau ceremony → publish SRS → redeploy UltraHonkVerifier. No other code changes required.
             </p>
           </div>
+        </div>
+      </div>
+
+      {/* Phase 5 — Mainnet SRS & Trusted Setup Ceremony */}
+      <div className="glass p-5" style={{ border: "1px solid rgba(139,92,246,0.25)" }}>
+        <div className="flex items-center gap-2 mb-4">
+          <Key size={15} style={{ color: "#a78bfa" }} />
+          <h3 className="text-sm font-semibold text-white">Mainnet Readiness — Trusted Setup Ceremony (SRS)</h3>
+          <span className="text-xs px-2 py-0.5 rounded-full" style={{ background: "rgba(139,92,246,0.1)", color: "#a78bfa", border: "1px solid rgba(139,92,246,0.2)" }}>
+            Mainnet path
+          </span>
+        </div>
+
+        <div className="p-3 rounded-lg mb-4 flex items-start gap-2" style={{ background: "rgba(245,158,11,0.07)", border: "1px solid rgba(245,158,11,0.2)" }}>
+          <AlertTriangle size={13} style={{ color: "#fbbf24", flexShrink: 0, marginTop: 1 }} />
+          <div className="text-xs" style={{ color: "#fde68a" }}>
+            <strong>Current testnet limitation:</strong> The UltraHonkVerifier uses τ=1 ("toxic waste" = 1),
+            so <code className="mono px-1 rounded" style={{ background: "rgba(0,0,0,0.3)" }}>VK_G₂ = G₂</code>.
+            Any scalar satisfies the pairing check. A real deployment requires destroying τ via a multi-party ceremony.
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
+          {[
+            {
+              step: "1",
+              color: "#60a5fa",
+              title: "Powers of Tau (PoT) Ceremony",
+              body: "Multiple independent parties each contribute randomness. The structured reference string (SRS) is the product of their contributions. τ is destroyed at the end of each party's turn — as long as one party is honest, the SRS is sound.",
+              example: "hermez.io ceremony · Aztec's Ignition · Ethereum's KZG ceremony",
+            },
+            {
+              step: "2",
+              color: "#a78bfa",
+              title: "Circuit-Specific Setup",
+              body: "The SRS is circuit-specific for Groth16 but universal for UltraHonk / KZG-based systems. Barretenberg uses a universal SRS — the same PoT output works for any circuit up to a maximum size. Covenant circuits (12K + 8K constraints) are well within Hermez's 2²⁸ limit.",
+              example: "nargo compile → bb prove → bb verify --srs=hermez.srs",
+            },
+            {
+              step: "3",
+              color: "#34d399",
+              title: "Redeploy Verifier Contract",
+              body: "Replace the testnet UltraHonkVerifier (τ=1) with one initialized from the real SRS. The CovenantRegistry and CovenantSettlement contracts need no changes — they call the verifier by contract ID, which is hot-swappable via admin governance.",
+              example: "update_issuer_root(admin, newRoot) → new verifier contract ID",
+            },
+          ].map(item => (
+            <div key={item.step} className="rounded-lg p-3 space-y-2" style={{ background: "rgba(6,9,16,0.8)", border: `1px solid ${item.color}20` }}>
+              <div className="flex items-center gap-2">
+                <div className="w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold" style={{ background: `${item.color}15`, color: item.color }}>
+                  {item.step}
+                </div>
+                <span className="text-xs font-semibold" style={{ color: item.color }}>{item.title}</span>
+              </div>
+              <p className="text-xs leading-relaxed" style={{ color: "#64748b" }}>{item.body}</p>
+              <code className="text-xs block" style={{ color: "#475569" }}>{item.example}</code>
+            </div>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">
+          <div className="rounded-lg p-3" style={{ background: "rgba(6,9,16,0.8)", border: "1px solid var(--color-border-subtle)" }}>
+            <div className="label-sm mb-2" style={{ color: "#a78bfa" }}>Recommended SRS Sources</div>
+            <div className="space-y-1.5 text-xs">
+              {[
+                { name: "Hermez PoT (2²⁸)",  url: "https://github.com/iden3/snarkjs#7-prepare-phase-2", note: "Largest ceremony · 80+ contributors" },
+                { name: "Aztec Ignition",     url: "https://github.com/AztecProtocol/ignition-verification", note: "Barretenberg-native · 176 contributors" },
+                { name: "Ethereum KZG (EIP-4844)", url: "https://ceremony.ethereum.org",                   note: "141k contributors · universal" },
+              ].map(src => (
+                <div key={src.name} className="flex items-center gap-2">
+                  <CheckCircle2 size={10} style={{ color: "#a78bfa", flexShrink: 0 }} />
+                  <a href={src.url} target="_blank" rel="noopener noreferrer"
+                    className="hover:underline" style={{ color: "#c4b5fd" }}>{src.name}</a>
+                  <span style={{ color: "#475569" }}>· {src.note}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="rounded-lg p-3" style={{ background: "rgba(6,9,16,0.8)", border: "1px solid var(--color-border-subtle)" }}>
+            <div className="label-sm mb-2" style={{ color: "#34d399" }}>Mainnet Deployment Checklist</div>
+            <div className="space-y-1.5 text-xs">
+              {[
+                { done: true,  item: "Noir circuits written & unit-tested" },
+                { done: true,  item: "UltraHonkVerifier deployed on testnet (τ=1)" },
+                { done: true,  item: "CovenantRegistry · Settlement · Bridge deployed" },
+                { done: true,  item: "Client-side BN254 proving (browser, no server)" },
+                { done: false, item: "Participate in / verify PoT ceremony" },
+                { done: false, item: "Redeploy UltraHonkVerifier with real SRS" },
+                { done: false, item: "Multi-sig admin governance for contract upgrades" },
+                { done: false, item: "Formal audit (ABDK / Trail of Bits)" },
+              ].map(({ done, item }) => (
+                <div key={item} className="flex items-center gap-2">
+                  {done
+                    ? <CheckCircle2 size={10} style={{ color: "#34d399", flexShrink: 0 }} />
+                    : <div className="w-2.5 h-2.5 rounded-full border flex-shrink-0" style={{ borderColor: "#475569" }} />
+                  }
+                  <span style={{ color: done ? "#94a3b8" : "#475569" }}>{item}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="p-3 rounded-lg flex items-start gap-2" style={{ background: "rgba(96,165,250,0.05)", border: "1px solid rgba(96,165,250,0.15)" }}>
+          <Globe size={12} style={{ color: "#60a5fa", marginTop: 2, flexShrink: 0 }} />
+          <p className="text-xs" style={{ color: "#93c5fd" }}>
+            Covenant's architecture is specifically designed for this transition. The Soroban contracts accept any verifier contract ID — swapping in the mainnet verifier is a single admin transaction.
+            The browser-side prover uses the same BN254 math regardless of network; only the SRS embedded in the verifier changes.
+          </p>
         </div>
       </div>
 

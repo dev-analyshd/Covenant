@@ -1,3 +1,12 @@
+// ============================================================================
+// Covenant — Stellar Horizon Client
+// ============================================================================
+// Phase 2: sendPayment routes through the connected wallet when available.
+// When a real wallet is connected (usingDemo === false), the tx is built,
+// signed by the wallet extension, then submitted.
+// Demo mode retains the old COVENANT_KEYPAIR path.
+// ============================================================================
+
 import {
   Horizon,
   Keypair,
@@ -8,6 +17,7 @@ import {
   Operation,
   Memo,
 } from "@stellar/stellar-sdk";
+import { useWalletStore } from "./walletStore";
 
 export const TESTNET_HORIZON = "https://horizon-testnet.stellar.org";
 export const TESTNET_RPC = "https://soroban-testnet.stellar.org";
@@ -102,24 +112,14 @@ export async function buildPaymentTx(
 ) {
   const fromKp = Keypair.fromSecret(fromSecret);
   const account = await server.loadAccount(fromKp.publicKey());
-
   const asset = assetCode === "XLM" ? Asset.native() : new Asset(assetCode, toPublic);
-
   const txBuilder = new TransactionBuilder(account, {
     fee: BASE_FEE,
     networkPassphrase: NETWORK_PASSPHRASE,
   }).addOperation(
-    Operation.payment({
-      destination: toPublic,
-      asset,
-      amount,
-    })
+    Operation.payment({ destination: toPublic, asset, amount })
   );
-
-  if (memo) {
-    txBuilder.addMemo(Memo.text(memo.slice(0, 28)));
-  }
-
+  if (memo) txBuilder.addMemo(Memo.text(memo.slice(0, 28)));
   const tx = txBuilder.setTimeout(30).build();
   tx.sign(fromKp);
   return tx;
@@ -129,13 +129,22 @@ export async function submitTx(tx: any) {
   return server.submitTransaction(tx);
 }
 
-// ── Send a real XLM payment (used in settlement demos) ─────────────────────
+// ── Send XLM payment (Phase 2: wallet-aware) ────────────────────────────────
+// When a real wallet is connected:
+//   1. Build the transaction with wallet's public key as source
+//   2. Sign via the wallet extension (signTransaction)
+//   3. Submit to Horizon
+// When in demo mode: sign with COVENANT_KEYPAIR (legacy behaviour)
 export async function sendPayment(params: {
   toPublic: string;
   amount: string;
   memo?: string;
 }): Promise<string> {
-  const account = await server.loadAccount(COVENANT_PUBLIC);
+  const walletState = useWalletStore.getState();
+  const usingDemo = walletState.usingDemo;
+  const fromPublic = usingDemo ? COVENANT_PUBLIC : (walletState.address ?? COVENANT_PUBLIC);
+
+  const account = await server.loadAccount(fromPublic);
   const txBuilder = new TransactionBuilder(account, {
     fee: BASE_FEE,
     networkPassphrase: NETWORK_PASSPHRASE,
@@ -150,9 +159,25 @@ export async function sendPayment(params: {
     txBuilder.addMemo(Memo.text(params.memo.slice(0, 28)));
   }
   const tx = txBuilder.setTimeout(30).build();
-  tx.sign(COVENANT_KEYPAIR);
-  const result = await server.submitTransaction(tx);
-  return (result as any).hash as string;
+
+  if (usingDemo) {
+    tx.sign(COVENANT_KEYPAIR);
+    const result = await server.submitTransaction(tx);
+    return (result as any).hash as string;
+  }
+
+  // Real wallet path: sign via extension, then submit
+  const { signedTxXdr } = await walletState.signTransaction(tx.toXDR());
+  const result = await fetch(`${TESTNET_HORIZON}/transactions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ tx: signedTxXdr }),
+  });
+  const data = await result.json();
+  if (!data.successful && !data.hash) {
+    throw new Error(`Payment failed: ${data.title ?? data.extras?.result_codes?.transaction ?? "unknown error"}`);
+  }
+  return data.hash as string;
 }
 
 export function formatXLM(val: string | number): string {

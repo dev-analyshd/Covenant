@@ -4,3 +4,4 @@
 - [Covenant proof flow](covenant-proof-flow.md) — Real BN254 proof bytes now flow end-to-end; registerCredential and initiateSettlement both accept proofHex param; SettlementPanel calls both sendPayment AND initiateSettlement.
 - [Covenant ZK corrections](covenant-zk-corrections.md) — Three technical gaps corrected June 27 2026: real Poseidon2 BN254, full sumcheck binding, Rust contract unit tests updated.
 - [Covenant dashboard rebuild](covenant-dashboard-rebuild.md) — Full dashboard rebuilt July 2 2026: 9 pages, wallet kit v2.5.0 sub-path imports, Node.js polyfills, api-server workspace deps removed.
+- [Covenant phases 1-5](covenant-phases.md) — Client-side BN254 proving, wallet signing, IVMS101 TR exchange, hardened errors, mainnet SRS story; key gotchas for @noble/curves .js import suffix and bn254 G1 API.

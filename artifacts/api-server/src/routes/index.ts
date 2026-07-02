@@ -3,6 +3,7 @@ import healthRouter from "./health";
 import proveRouter from "./prove";
 import aspRouter from "./asp";
 import exportRouter from "./export";
+import vaspRouter from "./vasp";
 
 const router: IRouter = Router();
 
@@ -10,5 +11,6 @@ router.use(healthRouter);
 router.use(proveRouter);
 router.use(aspRouter);
 router.use(exportRouter);
+router.use(vaspRouter);
 
 export default router;
