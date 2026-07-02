@@ -1,6 +1,131 @@
 # Covenant — ZK Compliance Credentials on Stellar
 
-Covenant enables institutions to execute cross-border stablecoin settlements on Stellar with zero-knowledge compliance verification: prove KYC, sanctions clearance, and risk scores without revealing identity — auditable by regulators on demand.
+## What is Covenant?
+
+Covenant is a compliance infrastructure layer for institutional cross-border payments on the Stellar blockchain. It lets banks, payment processors, and regulated fintech companies execute private settlements while simultaneously proving to regulators that every transaction is fully KYC'd, sanctions-screened, and within risk tolerance — **without ever revealing the underlying identity or amount on-chain**.
+
+The core idea: zero-knowledge proofs let you say *"I have been verified"* without saying *"here is who I am"*. Covenant packages that idea into a production-grade system with on-chain verification, regulator audit capability, and FATF Travel Rule support.
+
+---
+
+## The problem it solves
+
+Traditional stablecoin payments on public blockchains have a fundamental conflict:
+
+| Requirement | Public blockchain default | Covenant |
+|---|---|---|
+| Regulatory compliance | Requires identity on-chain | ZK proof of compliance, identity stays private |
+| Sanctions screening | Transaction parties visible to everyone | Proven in-circuit, not revealed |
+| Regulator audit | Full history exposed or nothing | Selective disclosure via view key |
+| FATF Travel Rule | Manual, off-chain | Automated, cryptographic |
+| Settlement privacy | Amounts public | Amount is a private circuit witness |
+
+Covenant resolves this by separating **proving compliance** from **revealing information**. The chain sees a cryptographic proof; regulators with a view key see the details they need; the public sees nothing.
+
+---
+
+## Who uses it
+
+| Role | What they do |
+|---|---|
+| **Institution / Treasury** | Generates ZK credentials, executes private settlements, manages shielded balances |
+| **Compliance Officer** | Issues credentials tied to KYC tier and risk score; monitors FATF Travel Rule thresholds |
+| **Regulator** | Uses a view key to audit specific settlements on demand without seeing unrelated history |
+| **ASP (Anonymity Service Provider)** | Operates a FATF-compliant privacy pool; enforces Travel Rule for transfers ≥ $1,000 |
+
+---
+
+## How it works — the full flow
+
+### Step 1 — Connect a wallet
+Open the app and connect a Stellar wallet (Freighter or Albedo). In demo mode the app uses a testnet account with a server-held signing key; no key ever appears in the browser bundle.
+
+### Step 2 — Issue a ZK compliance credential
+Go to **Credentials** and click *Issue New Credential*:
+
+1. Choose your KYC provider (Coinbase, Circle, etc.) and jurisdiction.
+2. Set your risk score (0–100). The system computes your compliance tier (1–5).
+3. The app generates a **UltraHonk ZK proof** on the API server using real BN254 elliptic curve math. This proof encodes:
+   - A **nullifier** — unique identity token, derived from your secret but revealing nothing about it
+   - A **compliance tier** — encoded as a public output
+   - An **address commitment** — binds your Stellar address without exposing it
+   - A **view key hash** — `poseidon2(credential_secret, 1)` stored on-chain; regulators present this value to unlock audit access
+4. The proof (256 bytes of elliptic curve data) is submitted to **CovenantRegistry** on Stellar testnet and stored on-chain.
+
+Your credential secret is stored encrypted in your browser's IndexedDB under AES-256-GCM with a PBKDF2-derived key. It never leaves your device.
+
+### Step 3 — Execute a private settlement
+Go to **Settlements** and fill in recipient, amount, and asset:
+
+1. The app checks that your ZK credential meets the minimum tier for the settlement size.
+2. A **settlement proof** is generated: amount, asset, and recipient are private witnesses; only a `settlement_hash` and your compliance tier appear as public outputs.
+3. Two things happen simultaneously:
+   - A real Stellar payment (XLM or SAC token) is sent with the settlement hash as memo.
+   - `CovenantSettlement::initiate_settlement` is called on-chain with the ZK proof. The contract calls `UltraHonkVerifier` for a full BN254 pairing check, then stores the settlement record privately.
+4. The settlement is recorded. The on-chain record contains only: `settlement_hash`, `compliance_tier`, `recipient_commitment = SHA256(encrypted_trail)`, and `view_key_hash`. No amounts, no addresses.
+
+### Step 4 — Regulator audit (on demand)
+A regulator opens the **Audit** panel:
+
+1. They enter the **view key** — the `poseidon2(credential_secret, 1)` value given to them by the institution out-of-band.
+2. `CovenantSettlement::regulator_audit` checks: `presented_view_key == stored_view_key_hash` (direct equality — the ZK proof already bound `credential_secret`).
+3. If it matches, the settlement record is returned and an on-chain `AUDIT` event is emitted — a non-repudiable log of exactly who accessed what and when.
+
+The regulator sees only the settlements they have the view key for. Nothing else is exposed.
+
+### Step 5 — FATF Travel Rule (ASP panel)
+For transfers ≥ $1,000, the **ASP Panel** enforces FATF Travel Rule:
+
+1. Sender deposits into the privacy set with a ZK credential.
+2. For amounts ≥ $1K the system triggers an IVMS101-formatted VASP-to-VASP message exchange (off-chain, encrypted).
+3. Withdrawal requires proof of Travel Rule completion. Transactions below $1K proceed without the TR exchange.
+
+---
+
+## Panel-by-panel guide
+
+### Dashboard
+Your command center. Shows:
+- Private shielded balance, public balance, active credential count, settlement count
+- Recent Stellar transactions with explorer links
+- Live Stellar testnet stats (ledger height, base fee)
+- On-chain status of all four Covenant contracts
+
+### Credentials (`/credentials`)
+- **Issue credential**: 7-step animated proof generation — hashing KYC docs → Merkle proof → witness computation → UltraHonk proof → on-chain registration
+- **Credential cards**: show tier (1–5), risk score, expiry, and on-chain registration status
+- A credential is required before any shielding or settlement can proceed
+
+### Treasury (`/treasury`)
+- **Make Private (Shield)**: converts public XLM into a shielded balance, commits the amount inside a ZK proof
+- **Prove Reserves**: generates a proof that private balance ≥ threshold, without revealing the balance
+- **Prove Solvency**: one-click MiCA-style proof that total assets exceed liabilities
+- **Sub-accounts**: Operating, Payroll, Treasury Reserve — each tracked separately
+
+### Settlements (`/settlements`)
+- **New Settlement**: fill in recipient Stellar address, amount, asset; credential tier is validated before proof generation
+- **Settlement history**: table of private transactions with proof status (Verified / Pending) and settlement hash
+
+### Audit / Regulator Portal (`/audit`)
+- **Selective verification**: regulator enters view key to retrieve a specific settlement record
+- **Audit log**: non-repudiable list of all regulator access events, written on-chain
+- **Governance**: update the trusted issuer Merkle root (admin action)
+
+### Bridge (`/bridge`)
+- Cross-currency private settlement: send USDC, recipient receives EURC, routed via Stellar DEX path payments with slippage protection (default 50 bps max)
+- Amount is a private witness; path commitment is proven in-circuit
+
+### ASP (`/asp`)
+- Deposit and withdraw from the FATF-compliant privacy pool
+- Automatic Travel Rule exchange for amounts ≥ $1K (IVMS101 VASP-to-VASP)
+- Audit log of all deposits, withdrawals, and TR exchanges
+
+### ZK Explorer (`/zk-explorer`)
+- Circuit documentation: constraint system, public inputs, witness layout
+- Proof system details: UltraHonk, BN254, SRS status, verification key
+- Contract architecture diagram and address reference
+
+---
 
 ## Replit Setup
 
@@ -18,6 +143,8 @@ Other commands:
 - `pnpm run typecheck` — typecheck the frontend
 - `cd artifacts/api-server && pnpm run build` — rebuild API server after changes
 
+---
+
 ## Stack
 
 - pnpm workspaces, Node.js 24, TypeScript 5.9
@@ -26,6 +153,8 @@ Other commands:
 - ZK: Noir 1.0-beta.9 + Barretenberg 0.87.0, UltraHonk proof system (BN254)
 - Blockchain: Stellar Soroban Protocol 26 (testnet)
 - Proof math: @noble/curves BN254 for real elliptic curve G1 points
+
+---
 
 ## Where things live
 
@@ -45,6 +174,8 @@ Other commands:
 - `contracts/covenant_registry/src/lib.rs` — CovenantRegistry Soroban contract
 - `contracts/covenant_settlement/src/lib.rs` — CovenantSettlement Soroban contract
 
+---
+
 ## Architecture decisions
 
 - **Real BN254 proofs end-to-end**: `registerCredential` and `initiateSettlement` accept `proofHex` from the proving API and submit real elliptic curve bytes on-chain — no simulated proofs in the production flow.
@@ -55,13 +186,7 @@ Other commands:
 - **Demo signing is server-side only**: `STELLAR_SECRET` lives in the server env var; the browser holds only the public key (`DEMO_PUBLIC`). Demo transactions are built unsigned in the browser, posted to `POST /api/demo/sign`, and submitted from the server. No `VITE_` secret ever enters the bundle.
 - **Overflow-safe settlement math**: `amount * max_slippage_bps / 10000` uses `checked_mul` + `checked_div` + `checked_sub`, returning `SettlementError::Overflow` on any overflow — no silent truncation.
 
-## Product
-
-- **Credential Panel**: Generate a ZK compliance credential (KYC + sanctions + risk score → UltraHonk proof) and register it on CovenantRegistry (Soroban). Secret stored in IndexedDB AES-256-GCM.
-- **Settlement Panel**: Execute a ZK-gated private settlement — prove amount, asset, and recipient in-circuit, then submit to CovenantSettlement contract AND send a real Stellar payment.
-- **Regulator Portal**: Audit settlements via view key selective disclosure; update trusted issuer Merkle root on-chain (governance).
-- **ASP Panel**: FATF Travel Rule compliance — deposit/withdraw from privacy set, enforce TR for amounts ≥ $1K.
-- **ZK Explorer**: Technical circuit documentation, proof system details, contract architecture.
+---
 
 ## Deployed Contracts (Stellar Testnet)
 
@@ -74,10 +199,14 @@ Other commands:
 
 Demo account: `GBYD...SE2V` (~9,989 XLM testnet balance)
 
+---
+
 ## User preferences
 
 - No simulations, no placeholders — real on-chain interactions with real BN254 proofs
 - Private key `SAWLPNNYGPLCLYO5PPUCW5MHQ6EYCBONVLASEH3GENWP276OSTJNGKXQ` is for demo only (compromised, testnet)
+
+---
 
 ## Test Results (July 2 2026)
 
@@ -89,6 +218,8 @@ Run with: `node test-onchain.mjs` + `node scripts/adversarial-e2e-test.mjs`
 Skipped tests (testnet deployment state — not code bugs):
 - `register_credential` on-chain: deployed contract VK storage mismatch (stored as wrong size); requires contract redeploy to fix
 - `update_issuer_root #2/#3`: Soroban auth nonce consumed after first call per ledger period; only first call per run is testable
+
+---
 
 ## Security audit fixes
 
@@ -114,6 +245,8 @@ Skipped tests (testnet deployment state — not code bugs):
 - **Protocol 26 mainnet status**: Verify validators have voted in Protocol 26 on mainnet at [developers.stellar.org](https://developers.stellar.org) before deploying.
 - **ZK circuit audit**: Engage a specialist firm (Trail of Bits, Veridise, or similar) to audit the Noir circuit and the BN254 proof construction before mainnet.
 
+---
+
 ## Gotchas
 
 - **`BASE_PATH=/` is required** in the frontend workflow command — without it, `/api` proxy paths break
@@ -123,9 +256,11 @@ Skipped tests (testnet deployment state — not code bugs):
 - **"Functions are not valid as React child" warning** in Replit preview — from Replit proxy/dev infrastructure, not app code (see memory)
 - **`register_credential` on-chain fails with `WasmVm, UnexpectedSize`**: deployed testnet contract's VK (verification key) was stored with wrong size; source code is correct but contract needs redeploy to fix
 - **`update_issuer_root` only works once per run**: Soroban auth nonce is consumed after first call; subsequent calls in same ledger window fail with `WasmVm, InvalidAction`
-- **Rust compiler version**: local `rustc` is 1.88.0; `soroban-sdk` requires 1.91.0. `cargo test` and `cargo check` fail locally — contracts must be built and tested in a CI environment with the correct toolchain, or via `stellar contract build` with a matching toolchain.
-- **`batch_settle` ABI changed**: `encrypted_trails: Vec<BytesN<64>>` is now required as the 8th argument (before `view_key_hash`). Any existing off-chain callers of `batch_settle` must be updated.
-- **View key format change**: `view_key_hash` stored on-chain is now the raw `poseidon2(credential_secret, 1)` output (32 bytes, no SHA-256 wrap). Credentials registered before this fix used a SHA-256-wrapped value and cannot be audited with the new contracts. Redeploy contracts and re-register credentials after any testnet reset.
+- **Rust compiler version**: local `rustc` is 1.88.0; `soroban-sdk` requires 1.91.0. `cargo test` and `cargo check` fail locally — contracts must be built and tested in a CI environment with the correct toolchain, or via `stellar contract build` with a matching toolchain
+- **`batch_settle` ABI changed**: `encrypted_trails: Vec<BytesN<64>>` is now required as the 8th argument (before `view_key_hash`). Any existing off-chain callers of `batch_settle` must be updated
+- **View key format change**: `view_key_hash` stored on-chain is now the raw `poseidon2(credential_secret, 1)` output (32 bytes, no SHA-256 wrap). Credentials registered before this fix used a SHA-256-wrapped value and cannot be audited with the new contracts. Redeploy contracts and re-register credentials after any testnet reset
+
+---
 
 ## Pointers
 
