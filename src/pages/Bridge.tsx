@@ -67,13 +67,19 @@ export default function Bridge() {
       toast.error("Enter a valid amount");
       return;
     }
+    if (!credentials[0]?.nullifier) {
+      toast.error("Compliance credential required", {
+        description: "Register a ZK compliance credential before bridging assets.",
+      });
+      return;
+    }
     setIsSwapping(true);
     try {
       await proveSettlement({
         fromAsset: sendAsset,
         toAsset: receiveAsset,
         amount: parseFloat(sendAmount),
-        complianceNullifier: credentials[0]?.nullifier ?? "0x" + "00".repeat(32),
+        complianceNullifier: credentials[0].nullifier,
       });
       setDone(true);
       toast.success("Bridge settlement submitted", {

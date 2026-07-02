@@ -64,17 +64,6 @@ export async function getContractIds(): Promise<ContractIds> {
   return _contractIds;
 }
 
-// ── ZK Proof construction ───────────────────────────────────────────────────
-// Used only when prover fails entirely (should not happen in Phase 1).
-export function buildSimulatedProof(): Uint8Array {
-  const proof = new Uint8Array(256);
-  proof[0] = 0xde;
-  proof[1] = 0x5a; proof[2] = 0xf0;
-  crypto.getRandomValues(proof.subarray(3));
-  if (proof[224] === 0) proof[224] = 0x01;
-  return proof;
-}
-
 export function generateCredentialSecret(): string {
   const buf = new Uint8Array(32);
   crypto.getRandomValues(buf);
@@ -189,17 +178,15 @@ export async function registerCredential(params: {
   const ids = await getContractIds();
   if (!ids.covenant_registry) throw new Error("CovenantRegistry not deployed");
 
-  let proof: Uint8Array;
-  if (params.proofHex && params.proofHex.length >= 512) {
-    const hex = params.proofHex.replace(/^0x/, "");
-    proof = new Uint8Array(hex.length / 2);
-    for (let i = 0; i < proof.length; i++) proof[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-    if (proof.length < 256) {
-      const padded = new Uint8Array(256); padded.set(proof); proof = padded;
-    }
-  } else {
-    proof = buildSimulatedProof();
+  if (!params.proofHex || params.proofHex.length < 512) {
+    throw new Error(
+      "registerCredential: a real 256-byte proof (512 hex chars) is required. " +
+      "Generate one via proveCredential() before calling registerCredential()."
+    );
   }
+  const hex = params.proofHex.replace(/^0x/, "");
+  const proof = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < proof.length; i++) proof[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
 
   const publicInputs = buildPublicInputs(params);
   const callerAddr = activeAddress();
@@ -223,17 +210,15 @@ export async function initiateSettlement(params: {
   const ids = await getContractIds();
   if (!ids.covenant_settlement) throw new Error("CovenantSettlement not deployed");
 
-  let proof: Uint8Array;
-  if (params.proofHex && params.proofHex.length >= 512) {
-    const hex = params.proofHex.replace(/^0x/, "");
-    proof = new Uint8Array(hex.length / 2);
-    for (let i = 0; i < proof.length; i++) proof[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-    if (proof.length < 256) {
-      const padded = new Uint8Array(256); padded.set(proof); proof = padded;
-    }
-  } else {
-    proof = buildSimulatedProof();
+  if (!params.proofHex || params.proofHex.length < 512) {
+    throw new Error(
+      "initiateSettlement: a real 256-byte proof (512 hex chars) is required. " +
+      "Generate one via proveSettlement() before calling initiateSettlement()."
+    );
   }
+  const hex = params.proofHex.replace(/^0x/, "");
+  const proof = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < proof.length; i++) proof[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
 
   const publicInputs = buildPublicInputs({
     nullifier: params.settlementHash,

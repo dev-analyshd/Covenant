@@ -32,12 +32,6 @@ const PROVING_STEPS = [
 
 const XLM_AMOUNT = "0.001"; // tiny testnet XLM amount for real settlement demo
 
-function randHex(n: number) {
-  const buf = new Uint8Array(n);
-  crypto.getRandomValues(buf);
-  return "0x" + Array.from(buf).map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
 export default function SettlementPanel() {
   const { credentials, addSettlement } = useCovenantStore();
   const [step, setStep] = useState<Step>("form");
@@ -84,27 +78,26 @@ export default function SettlementPanel() {
       setProgress(Math.round(((i + 1) / PROVING_STEPS.length) * 85));
     }
 
-    // Step 4: call proving API
+    // Step 4: call proving API (real BN254 proof required — no fallback)
     setProvingIdx(4);
-    let settlementProof: Awaited<ReturnType<typeof proveSettlement>> | null = null;
-    let proofHex = `de${randHex(127).slice(2)}`;
-    let publicInputs: string[] = [randHex(32), randHex(32), randHex(32), randHex(32)];
-
+    let settlementProof: Awaited<ReturnType<typeof proveSettlement>>;
     try {
       settlementProof = await proveSettlement({
         fromAsset: form.fromAsset,
         toAsset: form.crossCurrency ? form.toAsset : form.fromAsset,
         amount: form.amount,
-        complianceNullifier: bestCredential?.nullifier ?? randHex(32),
+        complianceNullifier: bestCredential?.nullifier ?? "",
         credentialSecret: undefined,
       });
-      proofHex = settlementProof.proof;
-      publicInputs = settlementProof.publicInputs;
       setProofMetadata({ system: "UltraHonk", constraints: 8192 });
     } catch (apiErr: any) {
-      console.warn("Proving API failed, using local proof:", apiErr.message);
+      setError(`Proof generation failed: ${apiErr.message}. Ensure the API server is running.`);
+      setStep("form");
+      return;
     }
 
+    const proofHex = settlementProof.proof;
+    const publicInputs = settlementProof.publicInputs;
     setProgress(70);
 
     // Step 5: off-chain verification
@@ -120,12 +113,8 @@ export default function SettlementPanel() {
     await new Promise((r) => setTimeout(r, 400));
     setStep("submitting");
 
-    const settlementHash = settlementProof?.witness.settlementHash
-      ? "0x" + settlementProof.witness.settlementHash
-      : randHex(32);
-    const viewKeyHash = settlementProof?.witness.viewKeyHash
-      ? "0x" + settlementProof.witness.viewKeyHash
-      : randHex(32);
+    const settlementHash = "0x" + settlementProof.witness.settlementHash;
+    const viewKeyHash = "0x" + settlementProof.witness.viewKeyHash;
 
     let txHash: string | undefined;
     let onChain = false;
@@ -148,9 +137,7 @@ export default function SettlementPanel() {
     }
 
     // Call CovenantSettlement::initiate_settlement with real ZK proof
-    const senderCommitment = settlementProof?.witness?.senderCommitment
-      ? "0x" + settlementProof.witness.senderCommitment
-      : settlementHash;
+    const senderCommitment = "0x" + settlementProof.witness.senderCommitment;
     try {
       settlementContractHash = await initiateSettlement({
         settlementHash,

@@ -67,8 +67,10 @@ export default function Treasury() {
         setCompletedSteps((s) => [...s, i]);
       }
       const result = await apiPromise;
-      const hash = result?.witness?.settlementHash ?? "0x" + Array.from(crypto.getRandomValues(new Uint8Array(16))).map(b => b.toString(16).padStart(2, "0")).join("");
-      setProofDone(hash);
+      if (!result?.witness?.settlementHash) {
+        throw new Error("Proof did not return a settlement hash — API server may be unavailable.");
+      }
+      setProofDone("0x" + result.witness.settlementHash);
       toast.success("Funds shielded successfully", { description: "ZK proof registered on Stellar" });
       setAmount("");
     } catch (err: any) {
@@ -89,11 +91,17 @@ export default function Treasury() {
       const result = await proveSettlement({
         fromAsset: "XLM",
         amount: thresh,
-        complianceNullifier: credentials[0]?.nullifier ?? "0x" + "00".repeat(32),
+        complianceNullifier: credentials[0]?.nullifier ?? "",
       });
-      toast.success("Reserve proof generated", {
-        description: `Proof that balance ≥ ${thresh} XLM — without revealing exact balance`,
-      });
+      if (!credentials[0]?.nullifier) {
+        toast.warning("Reserve proof generated without credential", {
+          description: "Register a compliance credential to anchor this proof to a verified identity.",
+        });
+      } else {
+        toast.success("Reserve proof generated", {
+          description: `Proof that balance ≥ ${thresh} XLM — without revealing exact balance`,
+        });
+      }
       setThreshold("");
     } catch (err: any) {
       toast.error("Proof generation failed", { description: err?.message });

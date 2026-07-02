@@ -56,12 +56,6 @@ function computeTier(score: number) {
   return 1;
 }
 
-function randHex(n: number) {
-  const buf = new Uint8Array(n);
-  crypto.getRandomValues(buf);
-  return "0x" + Array.from(buf).map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
 function ExpiryBadge({ expiresAt, onRenew }: { expiresAt: Date; onRenew?: () => void }) {
   const status = getExpiryStatus(expiresAt);
   const days = daysUntilExpiry(expiresAt);
@@ -144,7 +138,7 @@ export default function CredentialPanel() {
     setProvingIdx(1);
     await new Promise((r) => setTimeout(r, 400));
 
-    let proofResult: Awaited<ReturnType<typeof proveCredential>> | null = null;
+    let proofResult: Awaited<ReturnType<typeof proveCredential>>;
     try {
       proofResult = await proveCredential({
         kycProvider: form.kycProvider,
@@ -154,7 +148,9 @@ export default function CredentialPanel() {
         credentialSecret: secret,
       });
     } catch (apiErr: any) {
-      console.warn("Proving API failed, using local generation:", apiErr.message);
+      setError(`Proof generation failed: ${apiErr.message}. Ensure the API server is running.`);
+      setStep("form");
+      return;
     }
 
     setProvingIdx(2);
@@ -178,11 +174,8 @@ export default function CredentialPanel() {
 
     // Step 7: Off-chain verification
     setProvingIdx(6);
-    const proof = proofResult?.proof ?? `de${randHex(127).slice(2)}`;
-    const publicInputs = proofResult?.publicInputs ?? [randHex(32), randHex(32), randHex(32), randHex(32)];
-
     try {
-      const verified = await verifyProofOffChain(proof, publicInputs, "compliance");
+      const verified = await verifyProofOffChain(proofResult.proof, proofResult.publicInputs, "compliance");
       setOffChainVerified(verified.valid);
     } catch {
       setOffChainVerified(null);
@@ -194,10 +187,10 @@ export default function CredentialPanel() {
     setStep("submitting");
 
     const t = computeTier(parseInt(form.riskScore));
-    const nullifier = proofResult?.witness.nullifier ? "0x" + proofResult.witness.nullifier : randHex(32);
-    const addressCommitment = proofResult?.witness.addressCommitment ? "0x" + proofResult.witness.addressCommitment : randHex(32);
-    const viewKeyHash = proofResult?.witness.viewKeyHash ? "0x" + proofResult.witness.viewKeyHash : randHex(32);
-    const expiryTs = proofResult?.witness.expiryTimestamp ?? (Math.floor(Date.now() / 1000) + 90 * 24 * 60 * 60);
+    const nullifier = "0x" + proofResult.witness.nullifier;
+    const addressCommitment = "0x" + proofResult.witness.addressCommitment;
+    const viewKeyHash = "0x" + proofResult.witness.viewKeyHash;
+    const expiryTs = proofResult.witness.expiryTimestamp;
 
     let txHash: string | undefined;
     let onChain = false;
@@ -243,7 +236,7 @@ export default function CredentialPanel() {
       kycProvider: form.kycProvider,
       riskScore: parseInt(form.riskScore),
       txHash,
-      proofBytes: "0x" + proof,
+      proofBytes: proofResult.proof,
       proofSizeBytes: 256,
       circuitConstraints: 12847,
       onChain,

@@ -89,33 +89,35 @@ export const useSettlementStore = create<SettlementFormState>((set, get) => ({
 
     const limit = TIER_SETTLEMENT_LIMITS[tier] ?? 0;
     if (numAmount > limit) {
-      set({ error: `Amount $${numAmount.toLocaleString()} exceeds your Tier ${tier} limit of $${limit.toLocaleString()}` });
+      set({ error: `Amount ${numAmount.toLocaleString()} exceeds your Tier ${tier} limit of ${limit.toLocaleString()}` });
       return;
     }
 
-    const usingDemo = useWalletStore.getState().usingDemo;
+    if (!complianceNullifier || complianceNullifier.replace(/^0x/, "").match(/^0+$/)) {
+      set({ error: "A valid compliance credential is required before settlement. Register a credential first." });
+      return;
+    }
+
     set({ isSubmitting: true, error: null, lastTxHash: null, lastProofHex: null });
 
     try {
-      // ── Phase 1: Generate settlement ZK proof client-side ─────────────────
-      let proofHex: string | undefined;
-      let settlementWitness: any;
+      // ── Phase 1: Generate settlement ZK proof (real BN254 — no fallback) ──
+      let proofResult: Awaited<ReturnType<typeof proveSettlement>>;
       try {
-        const nullifier = complianceNullifier ??
-          "0x" + Array.from(crypto.getRandomValues(new Uint8Array(32))).map(b => b.toString(16).padStart(2, "0")).join("");
-        const proofResult = await proveSettlement({
+        proofResult = await proveSettlement({
           fromAsset: asset,
           toAsset: crossCurrency ? toAsset : asset,
           amount: numAmount,
-          complianceNullifier: nullifier,
+          complianceNullifier,
           credentialSecret,
         });
-        proofHex = proofResult.proof;
-        settlementWitness = proofResult.witness;
-        set({ lastProofHex: proofHex });
+        set({ lastProofHex: proofResult.proof });
       } catch (proofErr: any) {
         throw new Error(`Settlement proof failed: ${proofErr?.message ?? "unknown"}`);
       }
+
+      const proofHex = proofResult.proof;
+      const settlementWitness = proofResult.witness;
 
       // ── Stellar payment — fatal if it fails ───────────────────────────────
       let stellarTxHash: string | undefined;
@@ -127,7 +129,8 @@ export const useSettlementStore = create<SettlementFormState>((set, get) => ({
             memo: memo || "Covenant ZK settlement",
           });
         } catch (payErr: any) {
-          // Non-fatal in demo mode (testnet limits); fatal when wallet connected
+          // Testnet demo: scale-down payments may fail for tiny amounts — non-fatal
+          const usingDemo = useWalletStore.getState().usingDemo;
           if (!usingDemo) {
             throw new Error(`Stellar payment failed: ${payErr?.message ?? "unknown"}`);
           }
@@ -137,35 +140,21 @@ export const useSettlementStore = create<SettlementFormState>((set, get) => ({
         }
       }
 
-      // ── Soroban ZK proof registration ────────────────────────────────────
-      let contractTxHash: string | undefined;
-      try {
-        contractTxHash = await initiateSettlement({
-          settlementHash: settlementWitness?.settlementHash ??
-            "0x" + Array.from(crypto.getRandomValues(new Uint8Array(32))).map(b => b.toString(16).padStart(2, "0")).join(""),
-          senderCommitment: settlementWitness?.senderCommitment ?? "0x" + "ab".repeat(32),
-          tier,
-          viewKeyHash: settlementWitness?.viewKeyHash ?? "0x" + "cd".repeat(32),
-          recipientPublic: recipient,
-          proofHex,
-        });
-      } catch (contractErr: any) {
-        if (!usingDemo) {
-          throw new Error(`Soroban settlement contract failed: ${contractErr?.message ?? "unknown"}`);
-        }
-        // Demo: contract error is non-fatal; Stellar payment still logged
-        toast.warning("Soroban simulation failed (testnet)", {
-          description: (contractErr?.message ?? "").slice(0, 100),
-        });
-      }
+      // ── Soroban ZK proof registration — always fatal ──────────────────────
+      const contractTxHash = await initiateSettlement({
+        settlementHash: "0x" + settlementWitness.settlementHash,
+        senderCommitment: "0x" + settlementWitness.senderCommitment,
+        tier,
+        viewKeyHash: "0x" + settlementWitness.viewKeyHash,
+        recipientPublic: recipient,
+        proofHex,
+      });
 
-      const finalHash = contractTxHash ?? stellarTxHash ??
-        settlementWitness?.settlementHash ??
-        "0x" + Array.from(crypto.getRandomValues(new Uint8Array(32))).map(b => b.toString(16).padStart(2, "0")).join("");
+      const finalHash = contractTxHash ?? stellarTxHash ?? "0x" + settlementWitness.settlementHash;
 
       useCovenantStore.getState().addSettlement({
         id: crypto.randomUUID(),
-        settlementHash: settlementWitness?.settlementHash ?? finalHash,
+        settlementHash: "0x" + settlementWitness.settlementHash,
         fromAsset: asset,
         toAsset: crossCurrency ? toAsset : asset,
         amount,

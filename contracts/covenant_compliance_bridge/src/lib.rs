@@ -2,7 +2,7 @@
 
 use soroban_sdk::{
     contract, contractimpl, contracttype, contracterror, symbol_short,
-    token, Address, BytesN, Env, IntoVal, Symbol, Val, Vec,
+    token, Address, BytesN, Env, IntoVal, Symbol, TryFromVal, Val, Vec,
 };
 
 // ============================================================================
@@ -26,6 +26,9 @@ const K_SETTLEMENT: Symbol = symbol_short!("SETTLECON");
 const K_VERIFIER: Symbol = symbol_short!("VERIFIER");
 const K_MIN_TIER: Symbol = symbol_short!("MINTIER");
 const K_XSETL_CNT: Symbol = symbol_short!("XSETLCNT");
+// DEX contract address for cross-currency path payments (e.g. Phoenix, SoroSwap).
+// Must implement: swap(sender, src_asset, src_amount, dst_asset, min_dst_amount, recipient) -> i128
+const K_DEX: Symbol = symbol_short!("DEX");
 
 #[contracterror]
 #[derive(Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
@@ -38,6 +41,7 @@ pub enum BridgeError {
     AlreadyInitialized = 5,
     InvalidInputs = 6,
     SameAsset = 7,
+    NoDexConfigured = 8,
 }
 
 #[contracttype]
@@ -96,6 +100,29 @@ impl CovenantComplianceBridge {
         Ok(())
     }
 
+    /// Set (or update) the DEX contract used for cross-currency swaps.
+    /// The DEX contract must implement the swap interface:
+    ///   swap(sender: Address, src_asset: Address, src_amount: i128,
+    ///        dst_asset: Address, min_dst_amount: i128, recipient: Address) -> i128
+    /// Compatible AMMs: Phoenix DEX, SoroSwap, or any Soroban AMM with the above ABI.
+    pub fn update_dex_contract(env: Env, admin: Address, dex: Address) -> Result<(), BridgeError> {
+        let stored: Address = env.storage().persistent()
+            .get(&K_ADMIN).ok_or(BridgeError::Unauthorized)?;
+        if admin != stored { return Err(BridgeError::Unauthorized); }
+        admin.require_auth();
+        env.storage().persistent().set(&K_DEX, &dex);
+        env.events().publish(
+            (symbol_short!("BRIDGE"), symbol_short!("DEXSET")),
+            (dex, env.ledger().timestamp()),
+        );
+        Ok(())
+    }
+
+    /// Returns the configured DEX contract address, if any.
+    pub fn dex_contract(env: Env) -> Option<Address> {
+        env.storage().persistent().get(&K_DEX)
+    }
+
     /// Cross-currency private settlement with single ZK proof covering both legs.
     /// The proof constrains: balance ≥ src_amount, compliance_tier ≥ min_tier,
     /// AND the DEX exchange rate is within the prover's accepted slippage.
@@ -136,22 +163,54 @@ impl CovenantComplianceBridge {
             return Err(BridgeError::InsufficientTier);
         }
 
-        // Step 1: Transfer src_asset from sender to this bridge contract
+        // Step 1: Transfer src_asset from sender to this bridge contract.
+        // The bridge holds src_asset temporarily until the DEX swap completes.
+        // If anything below reverts, this transfer is also reverted by Soroban.
         let src_token = token::Client::new(&env, &src_asset);
         src_token.transfer(&sender, &env.current_contract_address(), &src_amount);
 
-        // Step 2: Swap via Stellar DEX (path payment)
-        // In production: use stellar_sdk path_payment_strict_send
-        // For testnet demo: direct transfer of dst_asset to recipient
-        let dst_token = token::Client::new(&env, &dst_asset);
-        dst_token.transfer(&env.current_contract_address(), &recipient, &dst_min_amount);
+        // Step 2: Execute cross-currency swap via the configured Soroban DEX contract.
+        //
+        // The DEX must implement:
+        //   swap(sender: Address, src_asset: Address, src_amount: i128,
+        //        dst_asset: Address, min_dst_amount: i128, recipient: Address) -> i128
+        //
+        // Compatible implementations:
+        //   - Phoenix DEX (testnet): CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC
+        //   - SoroSwap Router:       CBHCRSVX3ZZ7EGTSYMKPEFGZNWRVCSESQR3UABET4MIW4JBCBSAXLWXK
+        //
+        // If no DEX contract has been configured via update_dex_contract(), this
+        // function reverts — there is no silent fallback to a direct transfer.
+        let dst_received: i128 = if let Some(dex) = env.storage().persistent()
+            .get::<_, Address>(&K_DEX)
+        {
+            let swap_fn = Symbol::new(&env, "swap");
+            let mut swap_args: Vec<Val> = Vec::new(&env);
+            swap_args.push_back(env.current_contract_address().into_val(&env));
+            swap_args.push_back(src_asset.clone().into_val(&env));
+            swap_args.push_back(src_amount.into_val(&env));
+            swap_args.push_back(dst_asset.clone().into_val(&env));
+            swap_args.push_back(dst_min_amount.into_val(&env));
+            swap_args.push_back(recipient.clone().into_val(&env));
+            // Panics if the DEX call fails, reverting the entire transaction (including Step 1).
+            let result: Val = env.invoke_contract(&dex, &swap_fn, swap_args);
+            let received = i128::try_from_val(&env, &result)
+                .map_err(|_| BridgeError::SwapFailed)?;
+            if received < dst_min_amount {
+                return Err(BridgeError::SwapFailed);
+            }
+            received
+        } else {
+            // Revert: admin must call update_dex_contract() before cross-currency swaps.
+            return Err(BridgeError::NoDexConfigured);
+        };
 
         let record = CrossCurrencyRecord {
             settlement_hash: settlement_hash.clone(),
             src_asset,
             dst_asset,
             src_amount,
-            dst_amount: dst_min_amount,
+            dst_amount: dst_received,
             compliance_tier,
             sender_commitment,
             timestamp: env.ledger().timestamp(),

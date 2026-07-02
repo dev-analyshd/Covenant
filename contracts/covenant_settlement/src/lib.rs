@@ -279,13 +279,22 @@ impl CovenantSettlement {
             token_client.transfer(&sender, &recipient, &amount);
 
             let empty_trail = BytesN::from_array(&env, &[0u8; 64]);
+
+            // Compute recipient_commitment = SHA-256(view_key_hash ‖ settlement_hash)
+            // Uniquely commits each batch entry's recipient without revealing identity on-chain.
+            // Replaces the previous hardcoded zero placeholder.
+            let mut rc_msg = Bytes::new(&env);
+            for b in view_key_hash.to_array().iter() { rc_msg.push_back(*b); }
+            for b in settlement_hash.to_array().iter() { rc_msg.push_back(*b); }
+            let recipient_commitment: BytesN<32> = env.crypto().sha256(&rc_msg).into();
+
             let record = SettlementRecord {
                 settlement_hash: settlement_hash.clone(),
                 compliance_tier,
                 asset: recipient.clone(),
                 amount,
                 sender_commitment: inputs.get(2).unwrap(),
-                recipient_commitment: BytesN::from_array(&env, &[0u8; 32]),
+                recipient_commitment,
                 timestamp: env.ledger().timestamp(),
                 ledger: env.ledger().sequence(),
                 status: SettlementStatus::Completed,
@@ -622,46 +631,4 @@ mod test {
     }
 }
 
-#[cfg(test)]
-mod test {
-    use super::*;
-    use soroban_sdk::testutils::Address as _;
-
-    #[test]
-    fn test_initialize() {
-        let env = Env::default();
-        env.mock_all_auths();
-        let cid = env.register_contract(None, CovenantSettlement);
-        let client = CovenantSettlementClient::new(&env, &cid);
-        let admin = Address::generate(&env);
-        let reg = Address::generate(&env);
-        let ver = Address::generate(&env);
-        client.initialize(&admin, &reg, &ver, &2u32);
-        assert_eq!(client.settlement_count(), 0);
-        assert_eq!(client.max_slippage_bps(), 50);
-    }
-
-    #[test]
-    fn test_update_slippage_governance() {
-        let env = Env::default();
-        env.mock_all_auths();
-        let cid = env.register_contract(None, CovenantSettlement);
-        let client = CovenantSettlementClient::new(&env, &cid);
-        let admin = Address::generate(&env);
-        client.initialize(&admin, &Address::generate(&env), &Address::generate(&env), &1u32);
-        // Update slippage to 100 bps (1%)
-        client.update_max_slippage(&admin, &100u32);
-        assert_eq!(client.max_slippage_bps(), 100);
-    }
-
-    #[test]
-    fn test_update_min_tier() {
-        let env = Env::default();
-        env.mock_all_auths();
-        let cid = env.register_contract(None, CovenantSettlement);
-        let client = CovenantSettlementClient::new(&env, &cid);
-        let admin = Address::generate(&env);
-        client.initialize(&admin, &Address::generate(&env), &Address::generate(&env), &1u32);
-        client.update_min_tier(&admin, &3u32);
-    }
-}
+// (Duplicate test module removed — all coverage is in the `test` block above)

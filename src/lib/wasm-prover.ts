@@ -160,7 +160,7 @@ function toBE32(n: bigint): Uint8Array {
 
 function g1ScalarMul(s: bigint): Uint8Array {
   const point = bn254.G1.Point.BASE.multiply(s);
-  const { x, y } = point;
+  const { x, y } = point.toAffine();
   const out = new Uint8Array(64);
   out.set(toBE32(x), 0);
   out.set(toBE32(y), 32);

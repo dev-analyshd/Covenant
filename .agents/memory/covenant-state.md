@@ -56,3 +56,21 @@ All tasks completed for mainnet readiness:
 - Testnet SRS τ=1 simplification: any scalar satisfies pairing check. Production = run Powers-of-Tau ceremony → redeploy UltraHonkVerifier
 - `update_issuer_root` on testnet blocks re-calls with `WasmVm::InvalidAction` (state guard in contract)
 - Methods added to source after deployment return `WasmVm::MissingValue` — expected, not failures
+
+## Audit Fixes Applied — July 2, 2026
+
+All simulation/mock paths removed:
+- `src/lib/contracts.ts`: `buildSimulatedProof()` deleted; both `registerCredential` and `initiateSettlement` throw if `proofHex` missing/short
+- `src/components/CredentialPanel.tsx`: `randHex` removed; proof failure → `setError()` + `return`
+- `src/components/SettlementPanel.tsx`: same; witness fields read directly from `proofResult.witness`
+- `src/lib/settlementStore.ts`: random nullifier fallback removed; null-nullifier guard added before proof generation; Soroban `initiateSettlement` call is always fatal
+- `src/pages/Bridge.tsx`: missing-credential guard before `proveSettlement`
+- `src/pages/Treasury.tsx`: random hash fallback removed; missing hash → fatal throw
+
+Contract fixes:
+- `covenant_settlement/src/lib.rs`: duplicate `#[cfg(test)] mod test` block removed
+- `covenant_compliance_bridge/src/lib.rs`: `BridgeError::NoDexConfigured(=8)` added; `K_DEX` constant; `update_dex_contract()` + `dex_contract()` accessors; cross-currency swap now calls DEX via `invoke_contract("swap")` — reverts with `NoDexConfigured` if unconfigured (no silent direct-transfer fallback)
+- `src/lib/wasm-prover.ts`: `g1ScalarMul` now calls `point.toAffine()` before destructuring `{x, y}` (was using projective coords)
+
+DEX ABI expected by bridge: `swap(sender: Address, src_asset: Address, src_amount: i128, dst_asset: Address, min_dst_amount: i128, recipient: Address) -> i128`
+Compatible: Phoenix DEX testnet `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`, SoroSwap `CBHCRSVX3ZZ7EGTSYMKPEFGZNWRVCSESQR3UABET4MIW4JBCBSAXLWXK`
