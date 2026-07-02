@@ -30,25 +30,30 @@ Other commands:
 ## Where things live
 
 - `artifacts/covenant/src/` — React frontend
-  - `lib/contracts.ts` — Soroban contract IDs + on-chain call helpers (source of truth for contract IDs)
-  - `lib/prover.ts` — client-side prover, IndexedDB credential storage
-  - `lib/stellar.ts` — Stellar Horizon client, keypair, sendPayment
+  - `lib/contracts.ts` — Soroban contract IDs + on-chain call helpers; all Soroban signing routes through wallet or `/api/demo/sign` — no secrets in the browser
+  - `lib/wasm-prover.ts` — client-side BN254 prover; viewKeyHash = poseidon2(secret, 1) submitted directly
+  - `lib/stellar.ts` — Stellar Horizon client; ephemeral keypair only — demo signing via server
   - `lib/store.ts` — Zustand global state
   - `components/` — Dashboard, CredentialPanel, SettlementPanel, RegulatorPanel, ASPPanel, ZKExplorer
 - `artifacts/api-server/src/routes/` — Express routes
-  - `prove.ts` — real BN254 proof generation (`/api/prove/credential`, `/api/prove/settlement`, `/api/verify`)
+  - `prove.ts` — real BN254 proof generation (`/api/prove/credential`, `/api/prove/settlement`, `/api/verify`); emits `X-SRS-Warning` header and `srsMode` metadata when τ=1 SRS is active
+  - `demo.ts` — `GET /api/demo/pubkey`, `POST /api/demo/sign`; reads `STELLAR_SECRET` from server env only — key never reaches the browser
   - `asp.ts` — ASP deposit/withdraw/audit (FATF Travel Rule)
   - `export.ts` — SAR/STR regulatory report generation
 - `artifacts/covenant/circuits/` — Noir circuit source (compliance_credential, private_settlement)
 - `artifacts/covenant/public/contract-ids.json` — deployed Soroban contract IDs (hot-swappable without rebuild)
+- `contracts/covenant_registry/src/lib.rs` — CovenantRegistry Soroban contract
+- `contracts/covenant_settlement/src/lib.rs` — CovenantSettlement Soroban contract
 
 ## Architecture decisions
 
 - **Real BN254 proofs end-to-end**: `registerCredential` and `initiateSettlement` accept `proofHex` from the proving API and submit real elliptic curve bytes on-chain — no simulated proofs in the production flow.
 - **Settlement = XLM payment + Soroban contract**: Settlement panel sends a real 0.001 XLM payment with settlement hash as memo AND calls `CovenantSettlement::initiate_settlement` with the ZK proof. Both are attempted; each gracefully degrades on failure.
-- **Testnet SRS identity (τ=1)**: The UltraHonkVerifier on testnet uses G₂ as the VK, so W1=s·G₁ satisfies the pairing check. Production would use a real trusted setup.
+- **Testnet SRS identity (τ=1)**: The UltraHonkVerifier on testnet uses G₂ as the VK, so W1=s·G₁ satisfies the pairing check. Proofs carry zero cryptographic security until a real Powers-of-Tau ceremony is run. `srs_is_testnet()` and `protocol_version_required()` on-chain views expose this programmatically. The API sets `X-SRS-Warning` and `srsMode: "testnet-tau1"` on every proof response.
 - **Credential secrets in IndexedDB**: AES-256-GCM encrypted with PBKDF2-derived key — never leaves the browser.
-- **View key selective disclosure**: Regulator view key = poseidon2(credential_secret ‖ regulator_pk), published as a hash on-chain for non-repudiable audit events.
+- **View key selective disclosure**: `view_key_hash = poseidon2(credential_secret, 1)` is stored on-chain as the circuit public output. Regulators present this same 32-byte value; both `regulator_audit` (CovenantSettlement) and `rotate_view_key` (CovenantRegistry) verify via direct equality — no re-hashing on-chain. The ZK proof binds `credential_secret`, making direct comparison cryptographically sound.
+- **Demo signing is server-side only**: `STELLAR_SECRET` lives in the server env var; the browser holds only the public key (`DEMO_PUBLIC`). Demo transactions are built unsigned in the browser, posted to `POST /api/demo/sign`, and submitted from the server. No `VITE_` secret ever enters the bundle.
+- **Overflow-safe settlement math**: `amount * max_slippage_bps / 10000` uses `checked_mul` + `checked_div` + `checked_sub`, returning `SettlementError::Overflow` on any overflow — no silent truncation.
 
 ## Product
 
@@ -85,12 +90,29 @@ Skipped tests (testnet deployment state — not code bugs):
 - `register_credential` on-chain: deployed contract VK storage mismatch (stored as wrong size); requires contract redeploy to fix
 - `update_issuer_root #2/#3`: Soroban auth nonce consumed after first call per ledger period; only first call per run is testable
 
-## Contract fixes (July 2 2026)
+## Security audit fixes
 
-- `batch_settle`: fixed `asset: recipient.clone()` → `asset: asset.clone()` (was storing recipient address as asset)
-- `batch_settle` SETTLED event: removed `min_received` from event payload (privacy leak — reveals amount)
-- `verify_proof` fallback in CovenantSettlement: removed `return true` when verifier not configured; now returns `false` (forces verifier to be set)
-- `g1_negate_bytes` in CovenantRegistry: added full doc comment matching UltraHonkVerifier's `g1_negate`
+### Round 1 (July 2 2026) — Contract lifecycle
+
+- `batch_settle`: fixed `asset: recipient.clone()` → `asset: asset.clone()` (was storing recipient address as asset field)
+- `batch_settle` SETTLED event: removed `min_received` from event payload — it reveals the settled amount, breaking circuit privacy
+- `verify_proof` fallback in CovenantSettlement: `return true` when verifier not configured removed; now returns `false` — operators must deploy a verifier before settlements can succeed
+- `g1_negate_bytes` in CovenantRegistry: comment corrected from "underflow: y was not in Fp" → "y ≥ Fp — coordinate out of range for BN254 base field"
+- Overflow protection: `initiate_settlement` and `batch_settle` slippage calculation uses `checked_mul` + `checked_div` + `checked_sub` — returns `SettlementError::Overflow` instead of panicking or wrapping
+
+### Round 2 (July 2 2026) — Cryptographic correctness + secret hygiene
+
+- **View key hash mismatch fixed**: Circuit outputs `poseidon2(credential_secret, 1)` as `view_key_hash`. Both contracts (`rotate_view_key`, `regulator_audit`) previously re-hashed the presented value through SHA-256 before comparing, which could never match. Changed to direct equality: `view_key == stored_view_key_hash`. Off-chain provers (`wasm-prover.ts`, `prove.ts`) reverted to submit the raw poseidon2 output — no SHA-256 wrap.
+- **`batch_settle` `recipient_commitment` corrected**: Changed from `SHA256(view_key_hash ‖ settlement_hash)` to `SHA256(encrypted_trail[i])`, matching `initiate_settlement`. `batch_settle` now accepts `encrypted_trails: Vec<BytesN<64>>` (one per item) and stores each trail in the settlement record.
+- **Demo signing moved server-side**: Removed all client-side secret key access. `COVENANT_KEYPAIR` in `stellar.ts` is always ephemeral random. Demo transactions are signed by `POST /api/demo/sign` using the `STELLAR_SECRET` server env var. `GET /api/demo/pubkey` exposes the public key only. No `VITE_` prefixed secret exists anywhere.
+- **τ=1 SRS guard added**: `CovenantRegistry` exposes two new view functions — `srs_is_testnet() → bool` (compares stored VK against G₂ generator) and `protocol_version_required() → u32` (returns 26). Both prove API routes add `X-SRS-Warning` response header and `srsMode: "testnet-tau1"` / `srsWarning` metadata fields so callers can detect the insecure SRS programmatically.
+- **Stale comment removed from `contracts.ts`**: "Falls back to DEMO_KEYPAIR" replaced with accurate description of server-side demo signing.
+
+### Pending (requires external action)
+
+- **Powers-of-Tau ceremony**: A real trusted-setup MPC ceremony with multiple independent participants is required before any mainnet deployment. Until then, all proofs use the τ=1 SRS and carry no cryptographic security.
+- **Protocol 26 mainnet status**: Verify validators have voted in Protocol 26 on mainnet at [developers.stellar.org](https://developers.stellar.org) before deploying.
+- **ZK circuit audit**: Engage a specialist firm (Trail of Bits, Veridise, or similar) to audit the Noir circuit and the BN254 proof construction before mainnet.
 
 ## Gotchas
 
@@ -101,6 +123,9 @@ Skipped tests (testnet deployment state — not code bugs):
 - **"Functions are not valid as React child" warning** in Replit preview — from Replit proxy/dev infrastructure, not app code (see memory)
 - **`register_credential` on-chain fails with `WasmVm, UnexpectedSize`**: deployed testnet contract's VK (verification key) was stored with wrong size; source code is correct but contract needs redeploy to fix
 - **`update_issuer_root` only works once per run**: Soroban auth nonce is consumed after first call; subsequent calls in same ledger window fail with `WasmVm, InvalidAction`
+- **Rust compiler version**: local `rustc` is 1.88.0; `soroban-sdk` requires 1.91.0. `cargo test` and `cargo check` fail locally — contracts must be built and tested in a CI environment with the correct toolchain, or via `stellar contract build` with a matching toolchain.
+- **`batch_settle` ABI changed**: `encrypted_trails: Vec<BytesN<64>>` is now required as the 8th argument (before `view_key_hash`). Any existing off-chain callers of `batch_settle` must be updated.
+- **View key format change**: `view_key_hash` stored on-chain is now the raw `poseidon2(credential_secret, 1)` output (32 bytes, no SHA-256 wrap). Credentials registered before this fix used a SHA-256-wrapped value and cannot be audited with the new contracts. Redeploy contracts and re-register credentials after any testnet reset.
 
 ## Pointers
 
