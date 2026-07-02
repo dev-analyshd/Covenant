@@ -1,7 +1,7 @@
 import express, { type Express } from "express";
 import cors from "cors";
 import helmet from "helmet";
-import rateLimit from "express-rate-limit";
+import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger } from "./lib/logger";
@@ -70,16 +70,16 @@ const proveRateLimit = rateLimit({
   max: PROVE_MAX,
   standardHeaders: "draft-8",
   legacyHeaders: false,
-  keyGenerator: (req) => req.ip ?? "unknown",   // per-IP limiting
+  keyGenerator: ipKeyGenerator,   // IPv4 + IPv6 normalized per-IP limiting
   message: { error: "Too many proof requests from this IP — please wait before retrying" },
 });
 
 const generalRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 150,   // Tightened from 300 — 150 requests per IP per 15 minutes
+  max: 150,   // 150 requests per IP per 15 minutes
   standardHeaders: "draft-8",
   legacyHeaders: false,
-  keyGenerator: (req) => req.ip ?? "unknown",
+  keyGenerator: ipKeyGenerator,
   message: { error: "Too many requests — please slow down" },
 });
 
@@ -89,7 +89,7 @@ const sensitiveRateLimit = rateLimit({
   max: 20,                     // max 20 regulatory export/audit calls per IP per hour
   standardHeaders: "draft-8",
   legacyHeaders: false,
-  keyGenerator: (req) => req.ip ?? "unknown",
+  keyGenerator: ipKeyGenerator,
   message: { error: "Too many regulatory requests — rate limit applied" },
 });
 

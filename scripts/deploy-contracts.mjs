@@ -28,7 +28,17 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dirname, "..");
 
 // ── Config ──────────────────────────────────────────────────────────────────
-const SECRET  = "SAWLPNNYGPLCLYO5PPUCW5MHQ6EYCBONVLASEH3GENWP276OSTJNGKXQ";
+// Secret loaded from environment — never hardcoded.
+// Set STELLAR_SECRET before running:
+//   export STELLAR_SECRET=$(stellar keys show <key-name>)
+// The well-known testnet demo key (SAWLPNNYG...) is publicly compromised
+// and must not be used for any deployment, even on testnet.
+const SECRET  = process.env.STELLAR_SECRET;
+if (!SECRET) {
+  console.error("❌ ERROR: STELLAR_SECRET environment variable is required.");
+  console.error("   Run: export STELLAR_SECRET=<your-testnet-secret>");
+  process.exit(1);
+}
 const KEYPAIR = Keypair.fromSecret(SECRET);
 const PUBLIC  = KEYPAIR.publicKey();
 const RPC_URL = "https://soroban-testnet.stellar.org";

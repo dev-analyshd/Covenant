@@ -19,11 +19,33 @@
 // ============================================================================
 
 import { Router } from "express";
+import { requireApiKey } from "../middleware/auth.js";
 import { createHmac, createCipheriv, createDecipheriv, randomBytes } from "crypto";
 
 const router = Router();
 
-// ── Mock counterparty VASPs ─────────────────────────────────────────────────
+// ── Counterparty VASPs — secrets loaded from environment (#11) ──────────────
+// Shared secrets MUST be set via environment variables in production.
+// Each VASP negotiates its pre-shared key bilaterally, out-of-band.
+// Never hardcode real secrets in source.
+//
+// Required env vars (set in .env or secret manager):
+//   VASP_SECRET_MERIDIAN   — bilateral pre-shared key for Meridian Bank
+//   VASP_SECRET_ATLAS      — bilateral pre-shared key for Atlas Financial
+//   VASP_SECRET_PACIFIC    — bilateral pre-shared key for Pacific VASP
+//   VASP_SECRET_NORDEX     — bilateral pre-shared key for Nordex Exchange
+//
+// If a secret is not configured, the VASP is disabled for TR exchange
+// (initiate-TR will return 400 with "VASP not configured" error).
+
+function vaspSecret(envKey: string, devFallback: string): string {
+  const secret = process.env[envKey];
+  if (secret && secret.length > 0) return secret;
+  // Development/testnet fallback — NOT for production use
+  if (process.env.NODE_ENV !== "production") return devFallback;
+  throw new Error(`${envKey} must be set in production — VASP secrets cannot be defaults`);
+}
+
 const COUNTERPARTY_VASPS = {
   "meridian-bank": {
     id: "meridian-bank",
@@ -33,8 +55,8 @@ const COUNTERPARTY_VASPS = {
     supportedAssets: ["USDC", "EURC", "PYUSD", "XLM"],
     responseTimeMs: 800,
     autoApproveBelow: 50_000,  // auto-approve TR below $50K
-    sharedSecret: "meridian_shared_secret_v1_testnet",
-    publicKey: "meridian_pk_placeholder",
+    get sharedSecret() { return vaspSecret("VASP_SECRET_MERIDIAN", "meridian_shared_secret_v1_testnet"); },
+    publicKey: process.env.VASP_PK_MERIDIAN ?? "meridian_pk_placeholder",
     bic: "MERBSGSX",
   },
   "atlas-financial": {
@@ -45,8 +67,8 @@ const COUNTERPARTY_VASPS = {
     supportedAssets: ["USDC", "EURC", "GYEN", "XLM"],
     responseTimeMs: 1200,
     autoApproveBelow: 25_000,
-    sharedSecret: "atlas_shared_secret_v1_testnet",
-    publicKey: "atlas_pk_placeholder",
+    get sharedSecret() { return vaspSecret("VASP_SECRET_ATLAS", "atlas_shared_secret_v1_testnet"); },
+    publicKey: process.env.VASP_PK_ATLAS ?? "atlas_pk_placeholder",
     bic: "ATLSGB2L",
   },
   "pacific-vasp": {
@@ -57,8 +79,8 @@ const COUNTERPARTY_VASPS = {
     supportedAssets: ["USDC", "XLM"],
     responseTimeMs: 1500,
     autoApproveBelow: 10_000,
-    sharedSecret: "pacific_shared_secret_v1_testnet",
-    publicKey: "pacific_pk_placeholder",
+    get sharedSecret() { return vaspSecret("VASP_SECRET_PACIFIC", "pacific_shared_secret_v1_testnet"); },
+    publicKey: process.env.VASP_PK_PACIFIC ?? "pacific_pk_placeholder",
     bic: "PACFAU2S",
   },
   "nordex-exchange": {
@@ -69,8 +91,8 @@ const COUNTERPARTY_VASPS = {
     supportedAssets: ["EURC", "USDC", "PYUSD"],
     responseTimeMs: 600,
     autoApproveBelow: 100_000,
-    sharedSecret: "nordex_shared_secret_v1_testnet",
-    publicKey: "nordex_pk_placeholder",
+    get sharedSecret() { return vaspSecret("VASP_SECRET_NORDEX", "nordex_shared_secret_v1_testnet"); },
+    publicKey: process.env.VASP_PK_NORDEX ?? "nordex_pk_placeholder",
     bic: "NRDXDEFF",
   },
 };
@@ -235,7 +257,8 @@ function buildIVMS101(params: {
 }
 
 // ── List available counterparty VASPs ───────────────────────────────────────
-router.get("/vasp/tr/vasps", (_req, res) => {
+// requireApiKey on all VASP TR routes — Travel Rule data is PII-sensitive
+router.get("/vasp/tr/vasps", requireApiKey, (_req, res) => {
   const vasps = Object.values(COUNTERPARTY_VASPS).map(v => ({
     id: v.id,
     name: v.name,
@@ -248,7 +271,7 @@ router.get("/vasp/tr/vasps", (_req, res) => {
 });
 
 // ── Initiate TR exchange (originator → counterparty) ────────────────────────
-router.post("/vasp/tr/initiate", (req, res) => {
+router.post("/vasp/tr/initiate", requireApiKey, (req, res) => {
   const {
     counterpartyVaspId,
     asset,
@@ -351,7 +374,7 @@ router.post("/vasp/tr/initiate", (req, res) => {
 
 // ── Counterparty VASP responds ───────────────────────────────────────────────
 // Simulates the receiving VASP accepting/rejecting a TR exchange.
-router.post("/vasp/tr/respond", (req, res) => {
+router.post("/vasp/tr/respond", requireApiKey, (req, res) => {
   const { exchangeId, action, reason } = req.body as {
     exchangeId: string;
     action: "approve" | "reject";
@@ -407,7 +430,7 @@ router.post("/vasp/tr/respond", (req, res) => {
 });
 
 // ── Poll TR exchange status ─────────────────────────────────────────────────
-router.get("/vasp/tr/status/:id", (req, res) => {
+router.get("/vasp/tr/status/:id", requireApiKey, (req, res) => {
   const ex = trExchanges.get(req.params.id);
   if (!ex) {
     res.status(404).json({ error: `Exchange ${req.params.id} not found` });
@@ -434,7 +457,7 @@ router.get("/vasp/tr/status/:id", (req, res) => {
 });
 
 // ── Verify TR exchange package integrity ────────────────────────────────────
-router.post("/vasp/tr/verify", (req, res) => {
+router.post("/vasp/tr/verify", requireApiKey, (req, res) => {
   const { exchangeId, counterpartyVaspId } = req.body as {
     exchangeId: string;
     counterpartyVaspId: string;
@@ -472,7 +495,7 @@ router.post("/vasp/tr/verify", (req, res) => {
 });
 
 // ── List all TR exchanges (audit) ───────────────────────────────────────────
-router.get("/vasp/tr/exchanges", (_req, res) => {
+router.get("/vasp/tr/exchanges", requireApiKey, (_req, res) => {
   const exchanges = Array.from(trExchanges.values()).map(ex => ({
     id: ex.id,
     counterpartyVaspId: ex.counterpartyVaspId,

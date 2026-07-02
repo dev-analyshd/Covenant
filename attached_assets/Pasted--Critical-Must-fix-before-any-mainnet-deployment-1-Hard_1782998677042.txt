@@ -1,0 +1,253 @@
+
+
+
+ 
+
+🔴 Critical — Must fix before any mainnet deployment
+1. Hardcoded private key in client-side code
+src/lib/contracts.ts:35 — DEMO_SECRET is a real Stellar secret key burned into the JavaScript bundle, shipped to every browser. Any user who opens devtools or inspects the bundle gets the key. The DEMO_KEYPAIR fallback at line 6 then uses it to sign real transactions when no wallet is connected.
+
+Fix: Remove DEMO_SECRET and DEMO_KEYPAIR entirely. Gate all signing behind Freighter/wallet kit. If a wallet is not connected, show a connection prompt — never sign silently.
+
+2. Hardcoded private key in deploy and test scripts
+scripts/deploy.sh:23–24, scripts/deploy-contracts.mjs:31, test-onchain.mjs:21, justfile — all contain SAWLPNNYGPLCLYO5PPUCW5MHQ6EYCBONVLASEH3GENWP276OSTJNGKXQ in plaintext. This key controls all four deployed contracts (admin on registry, operator on settlement).
+
+Fix: Remove every hardcoded secret. Read from $STELLAR_SECRET env var only. Add a .env.example documenting the required variables. Rotate the key before mainnet and use a multisig or hardware wallet for admin operations.
+
+3. Insecure KZG trusted setup (τ = 1 SRS)
+contracts/covenant_registry/src/lib.rs:37 (G2_GEN), ultrahonk_verifier/src/lib.rs:71, artifacts/api-server/src/routes/prove.ts:377 — the G2 verification key is the plain generator point, meaning τ = 1. Anyone who knows this can forge any proof: compute W1 = s·G₁ for arbitrary s and construct a passing KZG evaluation. The entire ZK-proof security model is broken on the current parameters.
+
+Fix: Run a real multi-party computation (MPC) trusted setup ceremony (Barretenberg's bb setup, or reuse an existing Ethereum KZG ceremony via BN254 compatibility). Store the resulting [τ]G₂ as the VK. This is a prerequisite for mainnet — without it, the on-chain verifier provides no security.
+
+4. verify_proof fallback in CovenantSettlement still structural-only
+contracts/covenant_settlement/src/lib.rs:409–411 — when no external verifier contract is configured, verify_proof falls back to an "enhanced structural check": W1 non-zero, kzg_eval non-zero, sumcheck in range. This is not cryptographic verification. A malformed proof with correct structure passes. Task 3 in the task list (Replace simulated ZK proofs with real Noir circuit verification) tracks this.
+
+Fix: Remove the structural fallback entirely. Require the verifier address to be set at initialization; return a VerifierNotConfigured error if it is not. On mainnet, the ultrahonk_verifier contract must always be wired.
+
+5. All API endpoints unauthenticated
+Every route in the API server is publicly accessible with no authentication:
+
+POST /api/prove/credential — issues ZK credentials
+POST /api/prove/settlement — creates settlement proofs
+POST /api/export/sar and /str — dumps SAR/STR regulatory reports (PII adjacent)
+GET /api/asp/audit — returns full anonymity-set stats
+All VASP IVMS101 routes (/api/vasp/initiate-ivms101, /accept, /reject, /query-address)
+PUT /api/issuer-root — updates the Merkle root controlling who can prove credentials
+The only protection is a bare adminKey env-var check on one route (PUT /api/issuer-root), applied inline rather than as middleware.
+
+Fix: Implement an authentication layer. For a compliance API the standard is mTLS between VASPs, plus JWT/API-key auth for internal callers, plus a separate admin role for issuer-root updates. At minimum, add signed bearer tokens before mainnet.
+
+6. CORS set to origin: true (allow all origins)
+artifacts/api-server/src/app.ts:34 — cors({ origin: true, credentials: true }) allows any website to make credentialed cross-origin requests to the API. Combined with no authentication, this is a full open relay.
+
+Fix: Set origin to an explicit allowlist of your frontend domain(s). For production: origin: ['https://your-app.com'].
+
+7. In-memory credential store lost on restart
+artifacts/api-server/src/routes/prove.ts:579 — the encrypted credential store is a JavaScript Map in process memory. Every server restart wipes all stored credentials. The ASP TRAVEL_RULE_EXCHANGES array (vasp.ts:114) has the same problem.
+
+Fix: Persist to a database (PostgreSQL, SQLite, Redis with AOF). Task 4 in the task list touches related infrastructure. The credential store especially must survive restarts since users may need to retrieve their credentials days later.
+
+8. Contracts have no upgrade or emergency-pause mechanism
+None of the four contracts (covenant_registry, covenant_settlement, ultrahonk_verifier, covenant_compliance_bridge) implement:
+
+upgrade(new_wasm_hash) — via env.deployer().update_current_contract_wasm()
+pause() / unpause() — emergency circuit-breaker
+transfer_admin(new_admin) — admin key rotation
+If a bug is found post-deployment, the contracts are permanently broken. If the admin key is compromised, there is no recovery path.
+
+Fix: Add upgrade, set_admin, and pause/unpause to all contracts before mainnet. The pause flag should gate all state-changing functions.
+
+9. No storage TTL extension (entries will expire and lock the contract)
+Soroban persistent storage entries have a maximum TTL (~366 ledgers at the time of writing). None of the contracts call env.storage().persistent().extend_ttl(key, threshold, extend_to) on any entry. This means:
+
+K_ADMIN, K_VK, K_ISSUER_ROOT can expire, making the contract permanently unusable
+K_NULLIFIERS can expire, re-enabling double-spend of old nullifiers
+Individual Credential entries expire silently
+This is confirmed by the testnet deployment: the VK entry likely expired or was stored incorrectly, which is why register_credential fails with WasmVm, UnexpectedSize.
+
+Fix: In every function that reads persistent storage, extend the TTL of accessed keys. Add a permissionless bump_storage() function callers can invoke to keep the contract alive.
+
+🟠 High — Required for production correctness
+10. SAR export logic is mocked
+artifacts/api-server/src/routes/export.ts:60 — the SAR (Suspicious Activity Report) generation is mock logic. For a compliance product, SAR generation must produce structurally correct FinCEN/FATF XML/JSON matching the actual regulatory schema (BSA E-Filing, goAML). Submitting a mock SAR to a regulator is a compliance violation.
+
+Fix: Implement real SAR generation per FinCEN BSA E-Filing schema (or the relevant jurisdiction's format). Wire it to actual settlement and transaction data, not placeholder fields.
+
+11. VASP IVMS101 shared secrets are hardcoded placeholders
+artifacts/api-server/src/routes/vasp.ts:36, 48, 60, 72 — the four configured VASPs have sharedSecret: "meridian_shared_secret_v1_testnet" (and similar) hardcoded. Real IVMS101 Travel Rule exchanges require per-VASP pre-shared keys, rotated out-of-band.
+
+Fix: Load VASP registry from a database or encrypted config file. Each VASP entry must have a real secret negotiated bilaterally. Public keys ("..._pk_placeholder") must be real Ed25519/X25519 keys for the encryption layer.
+
+12. Missing Noir circuit source and real constraint verification
+The Noir circuit (.nr files) that defines what the ZK proof actually proves is absent from the repository. The current proof system generates BN254 witness bytes that satisfy the sumcheck binding but does not prove any real circuit constraint (e.g., "I have a KYC credential from an authorized issuer with a Merkle inclusion proof"). Without the circuit, users cannot independently verify what statement the proof attests to.
+
+Fix: Implement and commit the Noir circuit. The circuit should enforce: (1) knowledge of a preimage to a committed nullifier, (2) Merkle membership in the issuer tree, (3) compliance tier derivation from risk score, (4) address commitment binding. Then use Barretenberg's real prover, not the current hand-rolled BN254 witness.
+
+13. initiate_settlement amount overflow risk
+contracts/covenant_settlement/src/lib.rs:180 — amount - (amount * max_slip as i128 / 10_000). For amount near i128::MAX (~1.7 × 10³⁸), amount * max_slip overflows. SAC token amounts on Stellar are i128 internally.
+
+Fix: Use checked_mul and checked_sub:
+
+let slip = amount.checked_mul(max_slip as i128)
+    .ok_or(SettlementError::Overflow)?
+    .checked_div(10_000)
+    .ok_or(SettlementError::Overflow)?;
+let min_received = amount.checked_sub(slip).ok_or(SettlementError::Overflow)?;
+14. Counter increments can overflow silently
+contracts/covenant_registry/src/lib.rs:228 — count + 1 for K_CRED_COUNT (u32). Similarly renewed_count + 1 at line 288 and total_pruned + pruned_count at line 367. A u32 overflow wraps silently in release builds, corrupting counters.
+
+Fix: Use saturating_add or checked_add with a descriptive error for all counter increments.
+
+15. prune_expired is permissionless and can be griefed
+contracts/covenant_registry/src/lib.rs:344 — anyone can call prune_expired(n) with a large n, iterating and emitting events for every expired entry. On a busy network, this could generate enough ledger events to cause issues, or be used to front-run credential expiry notifications.
+
+Fix: Gate prune_expired behind an admin or operator role, or add a fee/stake mechanism to call it.
+
+16. Wallet state does not handle Locked / Unauthorized separately
+src/lib/walletStore.ts — wallet status is binary (connected/disconnected). Freighter can be in a "locked" state (extension installed but user hasn't unlocked it) or "unauthorized" (user denied the dapp). The UI does not distinguish these, so users see a generic error with no actionable guidance.
+
+Fix: Check isConnected vs isAllowed in the Freighter SDK and surface specific messages: "Please unlock Freighter" vs "Please allow this site in Freighter settings."
+
+17. getContractIds() and verifyCredentialOnChain() silently swallow errors
+src/lib/contracts.ts:50, 104 — both functions have catch (_) {} with no UI notification. If the RPC is down or the contract ID is wrong, the UI shows nothing — no error, no retry prompt.
+
+Fix: Propagate errors to the calling component's error state. Add a retry button for RPC failures.
+
+18. Missing React error boundary
+src/main.tsx and src/App.tsx — no <ErrorBoundary> wraps the application tree. An unhandled render error in any component crashes the entire app with a blank white screen.
+
+Fix: Add a root <ErrorBoundary> that shows a recovery UI and reports the error to a monitoring service.
+
+19. No input sanitization on credential/store
+artifacts/api-server/src/routes/prove.ts:581 — POST /api/credential/store accepts credentialId, secret, encryptionKey from the body with only minimal type checking. No length limits, no format validation. A 10MB credentialId would be accepted and stored in the in-memory Map.
+
+Fix: Add Zod (or similar) schema validation to every POST body. Enforce max lengths, hex format checks, and reject unknown fields.
+
+🟡 Medium — Required before compliance or regulatory use
+20. Regulatory export endpoints expose data to anyone
+POST /api/export/sar and /api/export/str — these generate regulatory reports (Suspicious Activity Reports, Suspicious Transaction Reports). They are completely unauthenticated. Any actor on the internet can call them and read compliance-sensitive aggregated data, or DoS the server by generating large reports.
+
+Fix: Require an authenticated regulator role. Log every access (who, when, what IP). Consider encrypting exports with the regulator's public key.
+
+21. GET /api/asp/audit exposes anonymity-set internals
+artifacts/api-server/src/routes/asp.ts:211 — the audit endpoint returns privacySetSize and travel rule statistics. This is useful for regulators but destructive to user privacy if exposed publicly, because low set sizes reveal that few users are in the pool.
+
+Fix: Gate behind the same authenticated regulator role as SAR exports. Add minimum-set-size suppression (e.g., suppress stats when set size < 5).
+
+22. No per-user rate limiting on proof generation
+artifacts/api-server/src/app.ts — the proveRateLimit is 60 requests per 15 minutes globally. There is no per-IP or per-authenticated-user limit. A single attacker can exhaust all proof capacity, which involves real BN254 elliptic curve arithmetic.
+
+Fix: Apply express-rate-limit with keyGenerator: (req) => req.ip and tighten to 10 proofs/minute per IP. Add a stricter limit (3/minute) on credential proofs, which are more expensive.
+
+23. Audit page contains semi-static mock data
+src/pages/Audit.tsx:218+, 480+ — the "Issuer Management" and "Recent Compliance Verifications" sections render hardcoded/semi-static data rather than live on-chain or API data. Auditors looking at this dashboard see fabricated records.
+
+Fix: Wire these sections to live GET /api/asp/audit, GET /api/issuer-root, and Soroban event queries. Remove all hardcoded placeholder records.
+
+24. ZK Explorer and Support pages are placeholder content
+src/components/ZKExplorer.tsx — "Proof System" and "Contracts" tabs are informational/educational placeholders. src/pages/Support.tsx is a static page with hackathon links.
+
+Fix: ZK Explorer should show live proof verification results and real circuit descriptions. Support should link to real documentation, issue tracking, and contact channels.
+
+25. No HTTPS/TLS on the API server
+artifacts/api-server/src/index.ts:22 — plain app.listen(port). The API transmits ZK proofs, KYC-derived nullifiers, and travel rule tokens over unencrypted HTTP.
+
+Fix: For production, place the API behind a TLS-terminating reverse proxy (nginx, Caddy) or enable https.createServer with a certificate. Never transmit proof bytes or VASP data over plaintext.
+
+26. No dedicated audit log for sensitive admin actions
+artifacts/api-server/src/app.ts:18 — only standard HTTP request logs via pino-http. There is no structured audit trail recording who changed the issuer root, who accessed SAR data, or who called the audit endpoint — information regulators will require.
+
+Fix: Add a separate append-only audit log (structured JSON to disk or a database table) for every admin or sensitive action: issuer-root updates, SAR/STR exports, VASP key registrations.
+
+🔵 Infrastructure / Mainnet Operations
+27. No mainnet deployment scripts
+scripts/deploy.sh and scripts/deploy-contracts.mjs are testnet-only. There are no scripts for: selecting mainnet network passphrase, funding a mainnet admin account, deploying with a production VK, verifying contract IDs, or updating public/contract-ids.json with mainnet values.
+
+Fix: Add scripts/deploy-mainnet.sh that requires an explicit --mainnet flag, reads secrets from env, performs pre-flight checks (account funded, VK set, admin multisig configured), and produces a deployment receipt.
+
+28. Contract IDs hardcoded in frontend source and JSON
+src/lib/contracts.ts:41–44, public/contract-ids.json — switching to mainnet requires editing source files and rebuilding. There is no environment-based contract resolution.
+
+Fix: Read contract IDs from VITE_CONTRACT_* environment variables with testnet IDs as fallbacks. The build system should inject the correct IDs per environment without source changes.
+
+29. No Dockerfile or container config
+No Dockerfile exists for the API server or the frontend. The only deployment target is the current Replit container.
+
+Fix: Add a Dockerfile for the API server (node:22-alpine, multi-stage build), a docker-compose.yml for local development with persistent storage, and a Nginx config for serving the Vite SPA with proper cache headers.
+
+30. No health monitoring, error tracking, or alerting
+No Prometheus metrics, no Sentry integration, no uptime checks. If the API server crashes or the Soroban RPC becomes unreachable, there is no alert.
+
+Fix: Add /metrics endpoint (prom-client), structured error reporting (Sentry or equivalent), and an uptime monitor for both the API server and the Soroban RPC endpoint.
+
+31. No contract event indexer
+Compliance contracts emit REGCRED, SETTLED, ISRROOT, and REVOKE events. There is no indexer consuming these events, so the audit page can't show historical compliance verifications and regulators can't query event history.
+
+Fix: Build or integrate a Soroban event indexer (Mercury, Subquery, or a custom listener via getEvents RPC) that persists contract events to a database for the audit dashboard and regulatory export.
+
+32. CI pipeline is incomplete
+.github/workflows/ci.yml runs cargo test and npm run build only. Missing:
+
+Rust clippy (linting)
+cargo audit (dependency CVE scanning)
+npm audit / pnpm audit
+End-to-end API tests on CI (the adversarial suite)
+Contract size check (Soroban WASM must be < 64 KB)
+Secrets scanning (e.g., truffleHog or gitleaks — the hardcoded key would already be caught here)
+33. pnpm lockfile compatibility (existing task #4)
+The pnpm lockfile version mismatch means pnpm install --frozen-lockfile fails in CI and type-checking cannot run. This blocks all automated quality gates.
+
+Summary table
+#	Severity	Area	Item
+1	🔴 Critical	Security	Demo secret key in browser bundle
+2	🔴 Critical	Security	Hardcoded admin key in scripts
+3	🔴 Critical	ZK/Crypto	τ=1 SRS — KZG proofs are forgeable
+4	🔴 Critical	Contracts	Settlement verifier structural-only fallback
+5	🔴 Critical	API	All endpoints unauthenticated
+6	🔴 Critical	API	CORS open to all origins
+7	🔴 Critical	API	Credential store lost on restart
+8	🔴 Critical	Contracts	No upgrade/pause/admin-transfer
+9	🔴 Critical	Contracts	No storage TTL extension (entries expire)
+10	🟠 High	Compliance	SAR generation is mocked
+11	🟠 High	Compliance	VASP shared secrets are placeholders
+12	🟠 High	ZK/Crypto	No real Noir circuit or constraint system
+13	🟠 High	Contracts	Settlement amount overflow
+14	🟠 High	Contracts	Counter overflow (u32 wraps)
+15	🟠 High	Contracts	prune_expired permissionless griefing
+16	🟠 High	Frontend	Wallet locked/unauthorized not distinguished
+17	🟠 High	Frontend	Silent error swallowing in contract calls
+18	🟠 High	Frontend	No root error boundary
+19	🟠 High	API	No input sanitization on credential store
+20	🟡 Medium	Compliance	SAR/STR export unauthenticated
+21	🟡 Medium	Privacy	ASP audit exposes anonymity-set internals
+22	🟡 Medium	API	No per-user rate limiting
+23	🟡 Medium	Frontend	Audit page has mock data
+24	🟡 Medium	Frontend	ZK Explorer and Support are placeholders
+25	🟡 Medium	Infra	No TLS on API server
+26	🟡 Medium	Compliance	No structured admin audit log
+27	🔵 Infra	Ops	No mainnet deployment scripts
+28	🔵 Infra	Ops	Contract IDs hardcoded in source
+29	🔵 Infra	Ops	No Dockerfile or container config
+30	🔵 Infra	Ops	No monitoring or error alerting
+31	🔵 Infra	Ops	No contract event indexer
+32	🔵 Infra	CI	Incomplete CI pipeline
+33	🔵 Infra	CI	pnpm lockfile broken (task #4)
+Items 3 and 12 are architecturally the deepest — without a real trusted setup and a real Noir circuit, the ZK proofs provide no cryptographic security regardless of everything else. Items 1, 2, 5, and 8 must all be closed before any production key or user funds are involved. 
+
+Priority	Issue	Why It Blocks Mainnet	
+P0	τ=1 SRS	Proofs are forgeable — zero cryptographic security	
+P0	Protocol 26 mainnet availability	Contracts won't execute without BN254 host functions	
+P0	Hardcoded keys in browser + scripts	Immediate compromise of all funds and admin rights	
+P1	View key hash mismatch	Regulator audit will fail — compliance broken	
+P1	No upgrade/pause/TTL extension	Contracts become permanently broken	
+
+
+Finding	Location	Severity	
+View key hash function mismatch	Circuit uses `poseidon2`, on-chain uses `SHA256`	🟠 High	
+`batch_settle` `recipient_commitment` hardcoded to zeros	`covenant_settlement/src/lib.rs`	🟠 High	
+`batch_settle` SETTLED event emits `min_received`	Privacy leak in event emission	🟠 High	
+G1 negate comment precision	"underflow: y was not in Fp" → should be "y ≥ Fp"	🟡 Low	
+
+
+
+.

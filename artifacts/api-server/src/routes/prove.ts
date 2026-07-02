@@ -29,6 +29,9 @@ import crypto from "crypto";
 import { bn254 } from "@noble/curves/bn254.js";
 import { poseidon2 } from "../lib/poseidon2.js";
 import { hasProof, recordProof, hasSettlement, recordSettlement } from "../lib/replayStore.js";
+import { storeCredential, getCredential } from "../lib/credentialStore.js";
+import { auditLog } from "../lib/auditLog.js";
+import { requireAdminKey, requireApiKey } from "../middleware/auth.js";
 
 const router = Router();
 
@@ -237,8 +240,8 @@ function computeTier(riskScore: number): number {
   return 1;                        // Basic: $200K limit
 }
 
-// ── In-memory credential store ─────────────────────────────────────────────────
-const credentialStore = new Map<string, { encrypted: string; iv: string; tag: string }>();
+// NOTE: credentialStore is now file-backed (credentialStore.ts).
+// The in-memory Map has been removed — storeCredential/getCredential persist to disk.
 
 function encryptSecret(secret: Buffer, key: Buffer): { encrypted: string; iv: string; tag: string } {
   const iv = crypto.randomBytes(12);
@@ -271,9 +274,11 @@ const TRUSTED_ISSUERS: Record<string, Buffer> = {
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// POST /api/prove/credential
+// POST /api/prove/credential — requires API key (#22/#broken-access-control)
+// Proof generation is resource-intensive; unauthenticated access enables DoS
+// and allows anyone to register arbitrary credentials without authorization.
 // ─────────────────────────────────────────────────────────────────────────────
-router.post("/prove/credential", async (req, res) => {
+router.post("/prove/credential", requireApiKey, async (req, res) => {
   try {
     const { kycProvider, riskScore, sourceOfFunds, country, credentialSecret } = req.body;
 
@@ -384,9 +389,9 @@ router.post("/prove/credential", async (req, res) => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// POST /api/prove/settlement
+// POST /api/prove/settlement — requires API key
 // ─────────────────────────────────────────────────────────────────────────────
-router.post("/prove/settlement", async (req, res) => {
+router.post("/prove/settlement", requireApiKey, async (req, res) => {
   try {
     const { fromAsset, toAsset, amount, complianceNullifier, credentialSecret, recipientCommitmentSeed } = req.body;
 
@@ -481,10 +486,10 @@ router.post("/prove/settlement", async (req, res) => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// POST /api/verify — off-chain proof verification
+// POST /api/verify — off-chain proof verification — requires API key
 // Validates: structural integrity + BN254 G1 on-curve + pairing consistency
 // ─────────────────────────────────────────────────────────────────────────────
-router.post("/verify", async (req, res) => {
+router.post("/verify", requireApiKey, async (req, res) => {
   try {
     const { proof: proofHex, publicInputs, circuitType } = req.body;
     if (!proofHex || !publicInputs || proofHex.length !== 512) {
@@ -576,25 +581,49 @@ router.post("/verify", async (req, res) => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// POST /api/credential/store — encrypted credential storage
+// POST /api/credential/store — encrypted credential storage (disk-persisted)
+//
+// Input validation (#19): credentialId must be ≤128 hex/alphanum chars.
+// The encryptionKey is hashed with SHA-256 before use — the raw key is not stored.
+// Storage is file-backed (credentialStore.ts) and survives server restarts (#7).
+// Requires API key — unauthenticated storage allows credential flooding.
 // ─────────────────────────────────────────────────────────────────────────────
-router.post("/credential/store", async (req, res) => {
+router.post("/credential/store", requireApiKey, async (req, res) => {
   try {
     const { credentialId, secret, encryptionKey } = req.body;
     if (!credentialId || !secret || !encryptionKey) {
       return res.status(400).json({ error: "credentialId, secret, encryptionKey required" });
     }
 
-    const secretBuf = Buffer.from(String(secret).replace("0x", ""), "hex");
+    // Validate credentialId: alphanumeric + _ -, max 128 chars (#19)
+    const credIdStr = String(credentialId);
+    if (!/^[a-zA-Z0-9_\-]{1,128}$/.test(credIdStr)) {
+      return res.status(400).json({ error: "credentialId must be 1–128 alphanumeric/-/_ characters" });
+    }
+
+    // Validate secret is hex (32 bytes = 64 hex chars)
+    const secretStr = String(secret).replace(/^0x/, "");
+    if (!/^[0-9a-fA-F]{64}$/.test(secretStr)) {
+      return res.status(400).json({ error: "secret must be 32-byte hex (64 hex chars)" });
+    }
+
+    // Validate encryptionKey: max 512 chars to prevent DoS
+    if (String(encryptionKey).length > 512) {
+      return res.status(400).json({ error: "encryptionKey too long (max 512 chars)" });
+    }
+
+    const secretBuf = Buffer.from(secretStr, "hex");
     const keyBuf = crypto.createHash("sha256").update(String(encryptionKey)).digest();
     const stored = encryptSecret(secretBuf, keyBuf);
-    credentialStore.set(String(credentialId), stored);
+
+    // Persist to disk via credentialStore.ts (#7)
+    storeCredential(credIdStr, stored);
 
     return res.json({
       success: true,
-      credentialId,
+      credentialId: credIdStr,
       storedAt: new Date().toISOString(),
-      storageMethod: "AES-256-GCM",
+      storageMethod: "AES-256-GCM (disk-persisted)",
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -602,10 +631,14 @@ router.post("/credential/store", async (req, res) => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// GET /api/credential/:id
+// GET /api/credential/:id — requires API key (encrypted secrets, auth required)
 // ─────────────────────────────────────────────────────────────────────────────
-router.get("/credential/:id", async (req, res) => {
-  const stored = credentialStore.get(req.params.id);
+router.get("/credential/:id", requireApiKey, async (req, res) => {
+  // Validate ID format before lookup
+  if (!/^[a-zA-Z0-9_\-]{1,128}$/.test(req.params.id)) {
+    return res.status(400).json({ error: "Invalid credential ID format" });
+  }
+  const stored = getCredential(req.params.id);
   if (!stored) return res.status(404).json({ error: "Credential not found" });
   return res.json({
     credentialId: req.params.id,
@@ -634,26 +667,14 @@ router.get("/issuer-root", async (_, res) => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// PUT /api/issuer-root
+// PUT /api/issuer-root — requires ADMIN_API_KEY Bearer token (#26)
+// All updates are audit-logged with IP and timestamp.
 // ─────────────────────────────────────────────────────────────────────────────
-router.put("/issuer-root", async (req, res) => {
+router.put("/issuer-root", requireAdminKey, async (req, res) => {
   try {
-    const { newRoot, label, adminKey } = req.body;
+    const { newRoot, label } = req.body;
     if (!newRoot || !label) {
       return res.status(400).json({ error: "newRoot and label required" });
-    }
-    const expectedAdminKey = process.env.ADMIN_KEY;
-    if (!expectedAdminKey) {
-      return res.status(503).json({
-        error: "issuer root updates disabled: ADMIN_KEY not configured on server",
-      });
-    }
-    if (
-      typeof adminKey !== "string" ||
-      adminKey.length !== expectedAdminKey.length ||
-      !crypto.timingSafeEqual(Buffer.from(adminKey), Buffer.from(expectedAdminKey))
-    ) {
-      return res.status(403).json({ error: "invalid adminKey" });
     }
 
     const rootBytes = Buffer.from(String(newRoot).replace("0x", ""), "hex");
@@ -669,6 +690,14 @@ router.put("/issuer-root", async (req, res) => {
       version,
       issuers: currentIssuerRoot.issuers,
     };
+
+    // Structured audit log for all issuer root updates (#26)
+    auditLog("issuer_root_update", {
+      ip: req.ip,
+      newRoot: currentIssuerRoot.root,
+      label: String(label),
+      version,
+    });
 
     return res.json({
       success: true,

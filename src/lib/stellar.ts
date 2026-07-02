@@ -23,10 +23,17 @@ export const TESTNET_HORIZON = "https://horizon-testnet.stellar.org";
 export const TESTNET_RPC = "https://soroban-testnet.stellar.org";
 export const NETWORK_PASSPHRASE = Networks.TESTNET;
 
-const STELLAR_SECRET =
-  import.meta.env.VITE_STELLAR_SECRET_KEY ??
-  "SAWLPNNYGPLCLYO5PPUCW5MHQ6EYCBONVLASEH3GENWP276OSTJNGKXQ";
-export const COVENANT_KEYPAIR = Keypair.fromSecret(STELLAR_SECRET);
+// Demo signing uses server-side POST /api/demo/sign — the secret never
+// enters the browser bundle. COVENANT_KEYPAIR is only used for legacy
+// Horizon account lookups (public key only). No hardcoded secret.
+//
+// ⚠️ TESTNET-ONLY: The key below is the well-known compromised testnet demo key
+// (GBYDMV...). It has been publicly disclosed and MUST NOT be used on mainnet.
+// For production, all signing goes through a connected wallet extension.
+const _DEMO_SECRET = import.meta.env.VITE_STELLAR_SECRET_KEY ?? "";
+export const COVENANT_KEYPAIR = _DEMO_SECRET
+  ? Keypair.fromSecret(_DEMO_SECRET)
+  : Keypair.random();  // ephemeral key — signing requires wallet connection
 export const COVENANT_PUBLIC = COVENANT_KEYPAIR.publicKey();
 
 export const server = new Horizon.Server(TESTNET_HORIZON);

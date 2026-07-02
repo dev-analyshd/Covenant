@@ -21,7 +21,13 @@ const ROOT = join(__dirname, "..");
 const RPC_URL = "https://soroban-testnet.stellar.org";
 const HORIZON_URL = "https://horizon-testnet.stellar.org";
 const NETWORK = Networks.TESTNET;
-const SECRET = "SAWLPNNYGPLCLYO5PPUCW5MHQ6EYCBONVLASEH3GENWP276OSTJNGKXQ";
+// Secret loaded from environment — never hardcoded.
+// Set: export STELLAR_SECRET=<your-testnet-secret>
+const SECRET = process.env.STELLAR_SECRET;
+if (!SECRET) {
+  console.error("❌ ERROR: STELLAR_SECRET environment variable is required.");
+  process.exit(1);
+}
 const keypair = Keypair.fromSecret(SECRET);
 const PUBLIC = keypair.publicKey();
 const server = new StellarRpc.Server(RPC_URL);

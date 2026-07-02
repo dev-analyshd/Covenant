@@ -19,7 +19,14 @@ import crypto from "crypto";
 const { Api } = StellarRpc;
 
 // ── Config ─────────────────────────────────────────────────────────────────
-const SECRET     = "SAWLPNNYGPLCLYO5PPUCW5MHQ6EYCBONVLASEH3GENWP276OSTJNGKXQ";
+// Secret loaded from environment — never hardcoded.
+// Set: export STELLAR_SECRET=<your-testnet-secret>
+const SECRET     = process.env.STELLAR_SECRET;
+if (!SECRET) {
+  console.error("❌ ERROR: STELLAR_SECRET environment variable is required.");
+  console.error("   Run: export STELLAR_SECRET=<your-testnet-secret>");
+  process.exit(1);
+}
 const KEYPAIR    = Keypair.fromSecret(SECRET);
 const PUBLIC     = KEYPAIR.publicKey();
 const HORIZON    = "https://horizon-testnet.stellar.org";

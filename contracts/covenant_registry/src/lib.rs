@@ -233,13 +233,21 @@ impl CovenantRegistry {
 
         env.storage().persistent()
             .set(&StorageKey::Credential(nullifier.clone()), &credential);
+        // Extend TTL for the new credential entry so it survives the Soroban 366-ledger default.
         env.storage().persistent()
-            .set(&StorageKey::TierByCommitment(address_commitment), &tier);
+            .extend_ttl(&StorageKey::Credential(nullifier.clone()), LEDGERS_30_DAYS, LEDGERS_30_DAYS);
+        env.storage().persistent()
+            .set(&StorageKey::TierByCommitment(address_commitment.clone()), &tier);
+        env.storage().persistent()
+            .extend_ttl(&StorageKey::TierByCommitment(address_commitment), LEDGERS_30_DAYS, LEDGERS_30_DAYS);
         nullifiers.set(nullifier.clone(), expiry);
         env.storage().persistent().set(&K_NULLIFIERS, &nullifiers);
+        // Refresh nullifier map TTL after write
+        env.storage().persistent().extend_ttl(&K_NULLIFIERS, LEDGERS_30_DAYS, LEDGERS_30_DAYS);
 
+        // Use saturating_add to prevent silent u32 wrap-around on overflow (#14)
         let count: u32 = env.storage().persistent().get(&K_CRED_COUNT).unwrap_or(0);
-        env.storage().persistent().set(&K_CRED_COUNT, &(count + 1));
+        env.storage().persistent().set(&K_CRED_COUNT, &count.saturating_add(1));
 
         env.events().publish(
             (symbol_short!("COVENANT"), symbol_short!("REGCRED")),

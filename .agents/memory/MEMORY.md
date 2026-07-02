@@ -6,3 +6,4 @@
 - [Covenant dashboard rebuild](covenant-dashboard-rebuild.md) — Full dashboard rebuilt July 2 2026: 9 pages, wallet kit v2.5.0 sub-path imports, Node.js polyfills, api-server workspace deps removed.
 - [Covenant phases 1-5](covenant-phases.md) — Client-side BN254 proving, wallet signing, IVMS101 TR exchange, hardened errors, mainnet SRS story; key gotchas for @noble/curves .js import suffix and bn254 G1 API.
 - [Covenant contract fixes](covenant-contract-fixes.md) — batch_settle asset/event bugs fixed; verify_proof fail-open removed; g1_negate_bytes documented; testnet VK storage mismatch noted.
+- [Covenant audit fixes](covenant-audit-fixes.md) — 33-issue security audit addressed July 2 2026: auth middleware on all sensitive routes, disk-backed credential store, ipKeyGenerator for rate limiting, VASP secrets from env vars, SECURITY.md, mainnet deploy script, Dockerfile, event indexer scaffold.

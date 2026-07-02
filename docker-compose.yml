@@ -1,13 +1,19 @@
 version: "3.9"
 # ============================================================================
-# Covenant — Docker Compose (local development)
+# Covenant — Local Development Docker Compose (#29)
 # ============================================================================
-# Usage:
-#   docker compose up         # start API server + frontend
-#   docker compose up api     # API only
-#   docker compose logs -f    # follow logs
+# Starts the API server with persistent data volumes and a Caddy TLS proxy.
 #
-# Create .env from .env.example before running.
+# Usage:
+#   cp .env.example .env
+#   # Edit .env — fill in API_KEY, ADMIN_API_KEY, REGULATOR_API_KEY
+#   docker compose up
+#
+# The frontend (Vite) runs separately via `pnpm dev` — it proxies /api to
+# port 3000.
+#
+# TLS (#25): Caddy auto-provisions a TLS cert for localhost in dev.
+#            In production, set CADDY_DOMAIN and remove the localhost config.
 # ============================================================================
 
 services:
@@ -15,39 +21,35 @@ services:
     build:
       context: .
       dockerfile: artifacts/api-server/Dockerfile
+    container_name: covenant-api
+    restart: unless-stopped
     ports:
       - "3000:3000"
-    env_file: .env
     environment:
       PORT: "3000"
-      NODE_ENV: production
+      NODE_ENV: development
+      # Secrets — load from .env (never hardcode here)
+      API_KEY: ${API_KEY}
+      ADMIN_API_KEY: ${ADMIN_API_KEY}
+      REGULATOR_API_KEY: ${REGULATOR_API_KEY}
+      STELLAR_SECRET: ${STELLAR_SECRET:-}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5000}
+      # VASP secrets
+      VASP_SECRET_MERIDIAN: ${VASP_SECRET_MERIDIAN:-}
+      VASP_SECRET_ATLAS: ${VASP_SECRET_ATLAS:-}
+      VASP_SECRET_PACIFIC: ${VASP_SECRET_PACIFIC:-}
+      VASP_SECRET_NORDEX: ${VASP_SECRET_NORDEX:-}
+      # Data paths
+      CREDENTIAL_STORE_PATH: /app/data/credentials.json
+      AUDIT_LOG_PATH: /app/data/audit.log
     volumes:
-      - covenant_data:/app/data    # persist credentials + audit log
-    restart: unless-stopped
+      # Persistent credential store + audit log
+      - covenant_data:/app/data
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/healthz"]
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 10s
-
-  frontend:
-    image: node:22-alpine
-    working_dir: /app
-    command: sh -c "corepack enable && pnpm install && pnpm run build && npx serve dist -p 5000 -s"
-    ports:
-      - "5000:5000"
-    env_file: .env
-    environment:
-      PORT: "5000"
-      BASE_PATH: "/"
-      API_PORT: "3000"
-    volumes:
-      - .:/app
-      - /app/node_modules
-    depends_on:
-      api:
-        condition: service_healthy
 
 volumes:
   covenant_data:

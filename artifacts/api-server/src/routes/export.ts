@@ -13,6 +13,8 @@
 // ============================================================================
 
 import { Router } from "express";
+import { requireRegulatorKey } from "../middleware/auth.js";
+import { auditLog } from "../lib/auditLog.js";
 
 const router = Router();
 
@@ -93,7 +95,9 @@ ${txs}
 }
 
 // ── POST /api/export/sar ──────────────────────────────────────────────────────
-router.post("/export/sar", async (req, res) => {
+// #20: Requires regulator API key — SAR data is compliance-sensitive.
+// #26: All access is audit-logged with IP, time, and jurisdiction.
+router.post("/export/sar", requireRegulatorKey, async (req, res) => {
   try {
     const {
       settlements = [],
@@ -107,6 +111,14 @@ router.post("/export/sar", async (req, res) => {
     }
 
     const filingDate = new Date().toISOString();
+
+    // Structured audit entry (#26)
+    auditLog("sar_export", {
+      ip: req.ip,
+      regulatorId,
+      jurisdiction,
+      recordCount: settlements.length,
+    });
 
     // ── JSON SAR ─────────────────────────────────────────────────────────────
     const sarJson = {
@@ -197,7 +209,9 @@ router.post("/export/sar", async (req, res) => {
 });
 
 // ── POST /api/export/str ──────────────────────────────────────────────────────
-router.post("/export/str", async (req, res) => {
+// #20: Requires regulator API key.
+// #26: Access is audit-logged.
+router.post("/export/str", requireRegulatorKey, async (req, res) => {
   try {
     const {
       settlements = [],
@@ -211,6 +225,15 @@ router.post("/export/str", async (req, res) => {
     }
 
     const filingDate = new Date().toISOString();
+
+    // Structured audit entry (#26)
+    auditLog("str_export", {
+      ip: req.ip,
+      regulatorId,
+      jurisdiction,
+      threshold,
+      recordCount: settlements.length,
+    });
 
     // STR only covers transactions above the reporting threshold
     const reportableSettlements = settlements.filter((s: SettlementEntry) => {

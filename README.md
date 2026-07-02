@@ -163,7 +163,7 @@ Properties:
 
 All four contracts are live on Stellar Testnet and were deployed using:
 ```
-stellar contract deploy --network testnet --source SAWLPNNYGPLCLYO5PPUCW5MHQ6EYCBONVLASEH3GENWP276OSTJNGKXQ
+stellar contract deploy --network testnet --source $STELLAR_SECRET
 ```
 
 ### `UltraHonkVerifier`
@@ -309,7 +309,7 @@ Tests use `mock_all_auths()` and cover:
 
 ```bash
 # Install Stellar CLI: https://github.com/stellar/stellar-cli
-stellar contract deploy --network testnet --source SAWLPNNYGPLCLYO5PPUCW5MHQ6EYCBONVLASEH3GENWP276OSTJNGKXQ \
+stellar contract deploy --network testnet --source $STELLAR_SECRET \
     --wasm contracts/ultrahonk_verifier/target/wasm32-unknown-unknown/release/ultrahonk_verifier.wasm
 
 # Or use the deploy script:

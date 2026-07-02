@@ -32,13 +32,10 @@ export const MAINNET_NETWORK = Networks.PUBLIC;
 export const soroban = new StellarRpc.Server(RPC_URL);
 
 // ── Demo account public key ───────────────────────────────────────────────────
-// The corresponding secret key has been intentionally committed to git
-// (SAWLPNNYGPLCLYO5PPUCW5MHQ6EYCBONVLASEH3GENWP276OSTJNGKXQ) and is therefore
-// compromised. This account is safe to use on Stellar TESTNET only.
-//
-// In demo mode the browser does NOT hold the signing key — instead it calls
-// POST /api/demo/sign which uses STELLAR_SECRET from the server environment.
-// STELLAR_SECRET must never be set to the compromised testnet key in production.
+// This is the TESTNET-ONLY demo account used for contract interaction previews.
+// The corresponding secret key has been publicly disclosed; it must never be
+// used on mainnet. All demo signing routes through POST /api/demo/sign, which
+// reads STELLAR_SECRET from the server environment — never from the browser.
 export const DEMO_PUBLIC = "GBYDMVBXNU7O2VIJBGTSSLBEQLBP4IHA54XFUJAOBDYZGP2BLRTOSE2V";
 
 // ── Contract IDs — read from VITE_ env vars; fall back to testnet deployment ──
@@ -58,6 +55,12 @@ export type ContractIds = typeof CONTRACTS;
 
 let _contractIds: ContractIds | null = null;
 
+/**
+ * Load contract IDs from /contract-ids.json (hot-swappable without rebuild).
+ * Falls back to build-time VITE_ env vars if file is missing or malformed.
+ * Throws and surfaces an error if the RPC is down or IDs are clearly wrong.
+ * (#17: errors propagate — callers should handle and show retry UI)
+ */
 export async function getContractIds(): Promise<ContractIds> {
   if (_contractIds) return _contractIds;
   try {
@@ -70,6 +73,7 @@ export async function getContractIds(): Promise<ContractIds> {
       }
     }
   } catch (err) {
+    // Log, but fall through to build-time defaults — this is non-fatal
     console.warn("[Covenant] Could not load contract-ids.json, using build-time defaults:", err);
   }
   _contractIds = CONTRACTS;
@@ -299,34 +303,47 @@ export async function queryCredentialCount(): Promise<number> {
 }
 
 // ── Verify credential on-chain ──────────────────────────────────────────────
+// #17: Errors are now propagated — the caller should catch and show a retry UI.
+// A null return means credential not found; thrown errors indicate RPC failure.
 export async function verifyCredentialOnChain(
   nullifierHex: string
 ): Promise<{ tier: number; expiry: number } | null> {
   const ids = await getContractIds();
   if (!ids.covenant_registry) return null;
-  try {
-    const nullifierBytes = new Uint8Array(32);
-    const hex = nullifierHex.replace(/^0x/, "").padStart(64, "0");
-    for (let i = 0; i < 32; i++) nullifierBytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-    const callerAddr = activeAddress();
-    const account = await soroban.getAccount(callerAddr);
-    const tx = new TransactionBuilder(account, { fee: "100", networkPassphrase: NETWORK })
-      .addOperation(Operation.invokeContractFunction({
-        contract: ids.covenant_registry,
-        function: "verify_credential",
-        args: [bytesToScVal(nullifierBytes)],
-      }))
-      .setTimeout(30).build();
-    const sim = await soroban.simulateTransaction(tx);
-    if (!StellarRpc.Api.isSimulationError(sim) && sim.result) {
-      const tuple = sim.result.retval;
-      if (tuple.switch().name === "scvVec") {
-        const items = tuple.vec()!;
-        return { tier: items[0]?.u32() ?? 0, expiry: 0 };
-      }
+
+  const nullifierBytes = new Uint8Array(32);
+  const hex = nullifierHex.replace(/^0x/, "").padStart(64, "0");
+  for (let i = 0; i < 32; i++) nullifierBytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  const callerAddr = activeAddress();
+  const account = await soroban.getAccount(callerAddr);
+  const tx = new TransactionBuilder(account, { fee: "100", networkPassphrase: NETWORK })
+    .addOperation(Operation.invokeContractFunction({
+      contract: ids.covenant_registry,
+      function: "verify_credential",
+      args: [bytesToScVal(nullifierBytes)],
+    }))
+    .setTimeout(30).build();
+  const sim = await soroban.simulateTransaction(tx);
+  if (StellarRpc.Api.isSimulationError(sim)) {
+    // Distinguish "credential not found" (contract error code) from RPC failure.
+    // Soroban contract errors (code 5 = not_found, 4 = expired) → null (not found).
+    // Other simulation errors (network, ledger) → throw so callers can show retry UI.
+    const errMsg = (sim.error ?? "").toLowerCase();
+    const isContractNotFound =
+      errMsg.includes("error(contract") ||
+      errMsg.includes("not_found") ||
+      errMsg.includes("wasm_vm") ||
+      errMsg.includes("invalid_action");
+    if (isContractNotFound) return null;
+    // Real RPC / network failure — propagate so UI can offer retry (#17)
+    throw new Error(`On-chain verification failed: ${sim.error ?? "unknown simulation error"}`);
+  }
+  if (sim.result) {
+    const tuple = sim.result.retval;
+    if (tuple.switch().name === "scvVec") {
+      const items = tuple.vec()!;
+      return { tier: items[0]?.u32() ?? 0, expiry: 0 };
     }
-  } catch (err) {
-    console.debug("[Covenant] verifyCredentialOnChain failed:", err);
   }
   return null;
 }

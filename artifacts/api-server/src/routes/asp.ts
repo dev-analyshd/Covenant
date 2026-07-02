@@ -18,8 +18,14 @@
 import { Router } from "express";
 import crypto from "crypto";
 import { poseidon2 } from "../lib/poseidon2.js";
+import { requireRegulatorKey, requireApiKey } from "../middleware/auth.js";
+import { auditLog } from "../lib/auditLog.js";
 
 const router = Router();
+
+// Minimum anonymity set size for audit disclosure (privacy protection).
+// If the set has fewer than MIN_SET_SIZE entries, stats are suppressed.
+const MIN_SET_SIZE = 5;
 
 // ── In-memory ASP state (production: Soroban persistent storage) ─────────────
 interface ASPDeposit {
@@ -73,7 +79,8 @@ function generateMembershipProof(depositId: string, withdrawalId: string): strin
 }
 
 // ── POST /api/asp/deposit ─────────────────────────────────────────────────────
-router.post("/asp/deposit", async (req, res) => {
+// requireApiKey: prevents unauthenticated parties from flooding the anonymity set
+router.post("/asp/deposit", requireApiKey, async (req, res) => {
   try {
     const {
       asset,
@@ -137,7 +144,8 @@ router.post("/asp/deposit", async (req, res) => {
 });
 
 // ── POST /api/asp/withdraw ────────────────────────────────────────────────────
-router.post("/asp/withdraw", async (req, res) => {
+// requireApiKey: withdrawal membership proofs must be caller-authenticated
+router.post("/asp/withdraw", requireApiKey, async (req, res) => {
   try {
     const {
       depositId,
@@ -207,9 +215,14 @@ router.post("/asp/withdraw", async (req, res) => {
 });
 
 // ── GET /api/asp/audit ────────────────────────────────────────────────────────
-// FATF Travel Rule audit trail — for authorized regulators only
-router.get("/asp/audit", async (req, res) => {
+// FATF Travel Rule audit trail — requires regulator API key (#21).
+// Minimum anonymity-set suppression: when set size < MIN_SET_SIZE, deposit
+// detail is suppressed to prevent deanonymization of small pools (#21).
+router.get("/asp/audit", requireRegulatorKey, async (req, res) => {
   try {
+    // Structured audit log (#26)
+    auditLog("asp_audit_access", { ip: req.ip });
+
     const pendingTravelRule = aspDeposits.filter(
       d => d.travelRuleRequired && !d.travelRuleCompleted
     );
@@ -217,11 +230,15 @@ router.get("/asp/audit", async (req, res) => {
       d => d.travelRuleRequired && d.travelRuleCompleted
     );
 
+    // Minimum set size privacy protection (#21)
+    const setTooSmall = aspDeposits.length < MIN_SET_SIZE;
+
     return res.json({
       auditedAt: new Date().toISOString(),
-      privacySetSize: aspDeposits.length,
-      totalDeposits: aspDeposits.length,
-      totalWithdrawals: aspWithdrawals.length,
+      // Suppress exact set size when below threshold — only report "<MIN"
+      privacySetSize: setTooSmall ? `<${MIN_SET_SIZE}` : aspDeposits.length,
+      totalDeposits: setTooSmall ? `<${MIN_SET_SIZE}` : aspDeposits.length,
+      totalWithdrawals: setTooSmall ? `<${MIN_SET_SIZE}` : aspWithdrawals.length,
       travelRule: {
         required: aspDeposits.filter(d => d.travelRuleRequired).length,
         completed: completedTravelRule.length,
@@ -230,26 +247,31 @@ router.get("/asp/audit", async (req, res) => {
           ? `${Math.round(completedTravelRule.length / aspDeposits.filter(d => d.travelRuleRequired).length * 100)}%`
           : "100%",
       },
-      deposits: aspDeposits.map(d => ({
-        id: d.id,
-        asset: d.asset,
-        amountBand: d.amountBand,
-        timestamp: d.timestamp,
-        travelRuleRequired: d.travelRuleRequired,
-        travelRuleCompleted: d.travelRuleCompleted,
-        vasp: d.vasp,
-        // NOTE: commitmentHash is the ONLY identifier — no raw addresses
-        commitmentHash: d.commitmentHash,
-      })),
-      withdrawals: aspWithdrawals.map(w => ({
-        id: w.id,
-        depositId: w.depositId,
-        asset: w.asset,
-        amountBand: w.amountBand,
-        timestamp: w.timestamp,
-        recipientVasp: w.recipientVasp,
-        travelRuleExchange: w.travelRuleExchange,
-      })),
+      // Suppress individual deposit/withdrawal detail when set is too small (#21)
+      deposits: setTooSmall
+        ? { suppressed: true, reason: `Set size below ${MIN_SET_SIZE} — detail suppressed to protect privacy` }
+        : aspDeposits.map(d => ({
+            id: d.id,
+            asset: d.asset,
+            amountBand: d.amountBand,
+            timestamp: d.timestamp,
+            travelRuleRequired: d.travelRuleRequired,
+            travelRuleCompleted: d.travelRuleCompleted,
+            vasp: d.vasp,
+            // NOTE: commitmentHash is the ONLY identifier — no raw addresses
+            commitmentHash: d.commitmentHash,
+          })),
+      withdrawals: setTooSmall
+        ? { suppressed: true, reason: `Set size below ${MIN_SET_SIZE}` }
+        : aspWithdrawals.map(w => ({
+            id: w.id,
+            depositId: w.depositId,
+            asset: w.asset,
+            amountBand: w.amountBand,
+            timestamp: w.timestamp,
+            recipientVasp: w.recipientVasp,
+            travelRuleExchange: w.travelRuleExchange,
+          })),
       fatfNote: "All amounts shown as bands per FATF Guidance on Virtual Assets (2021). Raw amounts available only to authorized regulators with view keys.",
     });
   } catch (err: any) {

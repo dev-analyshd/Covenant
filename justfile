@@ -7,7 +7,10 @@ set dotenv-load := true
 TESTNET_RPC     := "https://soroban-testnet.stellar.org"
 TESTNET_HORIZON := "https://horizon-testnet.stellar.org"
 NETWORK_PHRASE  := "Test SDF Network ; September 2015"
-STELLAR_SECRET  := env_var_or_default("STELLAR_SECRET", "SAWLPNNYGPLCLYO5PPUCW5MHQ6EYCBONVLASEH3GENWP276OSTJNGKXQ")
+# STELLAR_SECRET must be set in the environment (or .env via set dotenv-load).
+# The well-known testnet demo key is publicly compromised — never use it.
+# Set: export STELLAR_SECRET=$(stellar keys show <key-name>)
+STELLAR_SECRET  := env_var("STELLAR_SECRET")
 STELLAR_PUBLIC  := "GBYDMVBXNU7O2VIJBGTSSLBEQLBP4IHA54XFUJAOBDYZGP2BLRTOSE2V"
 
 # Default: show help
