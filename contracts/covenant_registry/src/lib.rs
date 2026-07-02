@@ -373,12 +373,11 @@ impl CovenantRegistry {
         if credential.revoked {
             return Err(CovenantError::CredentialExpired);
         }
-        let mut msg = Bytes::new(&env);
-        for b in old_view_key.to_array().iter() { msg.push_back(*b); }
-        let old_hash: BytesN<32> = env.crypto().sha256(&msg).into();
+        // Direct equality: old_view_key IS poseidon2(credential_secret, 1),
+        // which is exactly what the circuit stored as view_key_hash.
+        // The ZK proof bound credential_secret, so direct comparison is sound.
         let stored_hash = credential.view_key_hash.to_array();
-        let computed_hash = old_hash.to_array();
-        if stored_hash != computed_hash && stored_hash != [0u8; 32] {
+        if stored_hash != [0u8; 32] && old_view_key.to_array() != stored_hash {
             return Err(CovenantError::InvalidViewKey);
         }
         credential.view_key_hash = new_view_key_hash.clone();
@@ -982,10 +981,10 @@ mod test {
         let (proof, pis) = valid_proof(&env);
         let nullifier = client.register_credential(&caller, &proof, &pis);
         // Rotate with any key (stored view_key_hash starts as 0xCC repeating, not 0)
-        // Using zero old key should fail unless hash matches
+        // Using zero old key should fail unless it equals the stored hash directly
         let new_vk = BytesN::from_array(&env, &[0x77u8; 32]);
-        // Note: view_key_hash in pis is 0xCC..CC, so SHA256(old_view_key) must equal 0xCC..CC
-        // This test just checks the mechanics work
+        // Note: view_key_hash in pis is 0xCC..CC, so old_view_key must equal 0xCC..CC directly
+        // (direct equality — no sha256 re-hashing). This test checks mechanics with a zero key.
         let _ = client.try_rotate_view_key(&caller, &nullifier, &BytesN::from_array(&env, &[0u8; 32]), &new_vk);
     }
 

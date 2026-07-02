@@ -2,8 +2,9 @@
 // Covenant — Soroban Contract IDs & On-Chain Helpers
 // ============================================================================
 // Phase 2: All Soroban transactions now route signing through the connected
-// wallet (useWalletStore.signTransaction). Falls back to DEMO_KEYPAIR only
-// when no wallet is connected (demo mode).
+// wallet (useWalletStore.signTransaction). Falls back to server-side demo
+// signing via POST /api/demo/sign when no wallet is connected (demo mode).
+// STELLAR_SECRET lives on the server only — never in the browser bundle.
 //
 // Phase 4: Simulation errors propagate loudly — no silent fallbacks when a
 // wallet is connected. Demo mode is the only context where errors are swallowed.

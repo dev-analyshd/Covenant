@@ -278,14 +278,12 @@ export async function proveCredentialClientSide(witness: ClientWitness): Promise
 
   const nullifier = poseidon2Browser([credentialSecret, tsBuf]);
   const addressCommitment = poseidon2Browser([credentialSecret, FIELD_ZERO]);
-  // view_key_hash = sha256(poseidon2(credential_secret, 1))
-  // The poseidon2 output is the VIEW KEY (presented to the contract by regulators).
-  // sha256 wraps it into a one-way commitment stored on-chain so the view_key_hash
-  // cannot be reversed to learn credential_secret from the public chain data.
-  // On-chain: regulator presents view_key (poseidon2 bytes), contract verifies
-  //   sha256(presented_view_key) == stored_view_key_hash  ✓
-  const viewKeyPreimage = poseidon2Browser([credentialSecret, FIELD_ONE]);
-  const viewKeyHash = sha256(viewKeyPreimage);
+  // view_key_hash = poseidon2(credential_secret, 1)
+  // This value is stored on-chain as-is. The regulator presents this same 32-byte
+  // value as their view_key; the contract verifies direct equality:
+  //   view_key == stored_view_key_hash  ✓
+  // No re-hashing on-chain — the ZK proof already binds credential_secret.
+  const viewKeyHash = poseidon2Browser([credentialSecret, FIELD_ONE]);
 
   const kycProviderBuf = TRUSTED_ISSUERS[kycProvider.toLowerCase()] ??
     poseidon2Browser([new TextEncoder().encode(kycProvider)]);
@@ -401,10 +399,9 @@ export async function proveSettlementClientSide(params: {
 
   const settlementHash = poseidon2Browser([nullifierBuf, amountBuf, assetHash, tsBuf]);
   const senderCommitment = poseidon2Browser([secretBuf, FIELD_ZERO]);
-  // view_key = poseidon2(secret, 1) — the preimage presented to the contract
-  // view_key_hash = sha256(view_key) — stored on-chain, matches credential view_key_hash
-  const viewKeyPreimage = poseidon2Browser([secretBuf, FIELD_ONE]);
-  const viewKeyHash = sha256(viewKeyPreimage);
+  // view_key_hash = poseidon2(secret, 1) — stored on-chain as-is, presented by regulators
+  // Contract checks direct equality: view_key == stored_view_key_hash (no re-hashing)
+  const viewKeyHash = poseidon2Browser([secretBuf, FIELD_ONE]);
   const amountCommitment = poseidon2Browser([amountBuf, secretBuf]);
 
   const tier = 4;

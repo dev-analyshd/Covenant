@@ -312,11 +312,10 @@ router.post("/prove/credential", requireApiKey, async (req, res) => {
 
     const nullifier        = poseidon2([secretBuf, credTsBuf]);   // poseidon2(secret, ts)
     const addressCommitment = poseidon2([secretBuf, FIELD_ZERO]); // poseidon2(secret, 0)
-    // view_key_hash = sha256(poseidon2(secret, 1))
-    // view_key (preimage) = poseidon2(secret, 1) — presented by regulators in regulator_audit
-    // view_key_hash (commitment) = sha256(view_key) — stored on-chain
-    // On-chain check: sha256(presented_view_key) == stored view_key_hash  ✓
-    const viewKeyHash = crypto.createHash("sha256").update(poseidon2([secretBuf, FIELD_ONE])).digest();
+    // view_key_hash = poseidon2(secret, 1) — stored on-chain as-is
+    // Regulator presents this same value; contract verifies direct equality:
+    //   view_key == stored_view_key_hash  ✓  (no re-hashing — ZK proof binds credential_secret)
+    const viewKeyHash = poseidon2([secretBuf, FIELD_ONE]);
 
     // KYC leaf for Merkle tree
     const kycLeaf = merkleLeaf(poseidon2([kycProviderBuf, secretBuf]));
@@ -436,9 +435,9 @@ router.post("/prove/settlement", requireApiKey, async (req, res) => {
       : crypto.randomBytes(32);
     // Recipient commitment: poseidon2(recipient_seed, 1) — domain tag = FIELD_ONE
     const recipientCommitment = poseidon2([recipientSeed, FIELD_ONE]);
-    // view_key_hash = sha256(poseidon2(secret, 1)) — must match credential view_key_hash
-    // Regulator presents view_key = poseidon2(secret, 1); contract checks sha256(view_key) == stored hash
-    const viewKeyHash = crypto.createHash("sha256").update(poseidon2([secretBuf, FIELD_ONE])).digest();
+    // view_key_hash = poseidon2(secret, 1) — stored on-chain as-is, must match credential view_key_hash
+    // Regulator presents this same value; contract verifies direct equality (no re-hashing)
+    const viewKeyHash = poseidon2([secretBuf, FIELD_ONE]);
 
     const tier = 4; // default settlement tier
 

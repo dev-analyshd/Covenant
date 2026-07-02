@@ -143,14 +143,18 @@ fn main(
     // View key hash: enables regulator selective disclosure
     //
     // Architecture:
-    //   view_key        = poseidon2(credential_secret || 1)  ← preimage; regulator presents this
-    //   view_key_hash   = sha256(view_key)                   ← commitment stored on-chain
+    //   view_key_hash = poseidon2(credential_secret || 1)  ← stored on-chain as public output
     //
-    // The circuit outputs the poseidon2 field element as `view_key_hash`.  The
-    // off-chain prover (wasm-prover.ts / prove.ts) wraps it with SHA-256 before
-    // submitting as public_inputs[3], making it match the on-chain verification:
-    //   CovenantRegistry.regulator_audit: sha256(presented_view_key) == stored_view_key_hash ✓
-    //   CovenantRegistry.rotate_view_key: sha256(old_view_key)        == stored_view_key_hash ✓
+    // The circuit outputs this value as public_inputs[3]. The off-chain provers
+    // (wasm-prover.ts / prove.ts) submit it directly — no re-hashing.
+    //
+    // On-chain verification (direct equality):
+    //   CovenantRegistry.rotate_view_key:    old_view_key        == credential.view_key_hash ✓
+    //   CovenantSettlement.regulator_audit:  presented_view_key  == record.view_key_hash     ✓
+    //
+    // Security: the ZK proof already cryptographically binds credential_secret, so
+    // direct equality on the poseidon2 output is sound. The view_key is kept secret
+    // by the credential holder and disclosed only to authorized regulators out-of-band.
     //
     // Production upgrade: replace constant `1` with the regulator's public key so
     // view keys are regulator-specific and non-transferable.

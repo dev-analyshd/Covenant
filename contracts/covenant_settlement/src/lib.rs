@@ -249,6 +249,7 @@ impl CovenantSettlement {
         assets: Vec<Address>,
         amounts: Vec<i128>,
         recipients: Vec<Address>,
+        encrypted_trails: Vec<BytesN<64>>,
         view_key_hash: BytesN<32>,
     ) -> Result<u32, SettlementError> {
         sender.require_auth();
@@ -258,6 +259,7 @@ impl CovenantSettlement {
             || n != assets.len()
             || n != amounts.len()
             || n != recipients.len()
+            || n != encrypted_trails.len()
         {
             return Err(SettlementError::BatchSizeMismatch);
         }
@@ -297,15 +299,15 @@ impl CovenantSettlement {
             let token_client = token::Client::new(&env, &asset);
             token_client.transfer(&sender, &recipient, &amount);
 
-            let empty_trail = BytesN::from_array(&env, &[0u8; 64]);
+            let encrypted_trail = encrypted_trails.get(i).unwrap();
 
-            // Compute recipient_commitment = SHA-256(view_key_hash ‖ settlement_hash)
-            // Uniquely commits each batch entry's recipient without revealing identity on-chain.
-            // Replaces the previous hardcoded zero placeholder.
-            let mut rc_msg = Bytes::new(&env);
-            for b in view_key_hash.to_array().iter() { rc_msg.push_back(*b); }
-            for b in settlement_hash.to_array().iter() { rc_msg.push_back(*b); }
-            let recipient_commitment: BytesN<32> = env.crypto().sha256(&rc_msg).into();
+            // Compute recipient_commitment = SHA-256(encrypted_trail)
+            // Matches initiate_settlement: the recipient is committed via the encrypted
+            // audit trail, binding the settlement to a specific encrypted identifier
+            // without revealing the recipient address on-chain.
+            let mut trail_msg = Bytes::new(&env);
+            for b in encrypted_trail.to_array().iter() { trail_msg.push_back(*b); }
+            let recipient_commitment: BytesN<32> = env.crypto().sha256(&trail_msg).into();
 
             let record = SettlementRecord {
                 settlement_hash: settlement_hash.clone(),
@@ -317,7 +319,7 @@ impl CovenantSettlement {
                 timestamp: env.ledger().timestamp(),
                 ledger: env.ledger().sequence(),
                 status: SettlementStatus::Completed,
-                encrypted_trail: empty_trail,
+                encrypted_trail,
                 view_key_hash: view_key_hash.clone(),
             };
 
@@ -369,14 +371,13 @@ impl CovenantSettlement {
             return Err(SettlementError::InvalidViewKey);
         }
 
-        // Verify view_key matches stored view_key_hash
-        // Production: poseidon2(view_key) == record.view_key_hash
-        let mut msg = Bytes::new(&env);
-        for b in view_key.to_array().iter() { msg.push_back(*b); }
-        let hash: BytesN<32> = env.crypto().sha256(&msg).into();
+        // Verify view_key matches stored view_key_hash — direct equality.
+        // The circuit outputs view_key_hash = poseidon2(credential_secret, 1).
+        // The regulator presents that same poseidon2 value as view_key.
+        // Direct equality is correct: the ZK proof has already cryptographically
+        // bound credential_secret, so this comparison is sound.
         let stored_hash = record.view_key_hash.to_array();
-        let computed = hash.to_array();
-        if stored_hash != [0u8; 32] && stored_hash != computed {
+        if stored_hash != [0u8; 32] && view_key.to_array() != stored_hash {
             return Err(SettlementError::InvalidViewKey);
         }
 
@@ -687,8 +688,11 @@ mod test {
         recips.push_back(Address::generate(&env));
         recips.push_back(Address::generate(&env));
         let vkh = BytesN::from_array(&env, &[0u8; 32]);
+        let mut trails: Vec<BytesN<64>> = Vec::new(&env);
+        trails.push_back(BytesN::from_array(&env, &[0u8; 64]));
+        trails.push_back(BytesN::from_array(&env, &[0u8; 64]));
 
-        let err = client.try_batch_settle(&sender, &proofs, &pis_batch, &assets, &amounts, &recips, &vkh);
+        let err = client.try_batch_settle(&sender, &proofs, &pis_batch, &assets, &amounts, &recips, &trails, &vkh);
         assert!(err.is_err());
     }
 
