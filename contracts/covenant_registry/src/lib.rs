@@ -586,9 +586,19 @@ impl CovenantRegistry {
         env.crypto().bn254_pairing_check(p1_vec, p2_vec)
     }
 
+    /// Negate a BN254 G1 point: (x, y) → (x, Fp - y)
+    ///
+    /// BN254 base field prime Fp (big-endian):
+    ///   0x30644e72e131a029b85045b68181585d97816a916871ca8d3c208c16d87cfd47
+    ///
+    /// Returns None if y > Fp (subtraction underflows — invalid coordinate).
+    /// Identity point (y=0) is returned unchanged (its own negation under the
+    /// curve group law). Input y must satisfy 0 ≤ y < Fp for a valid curve point.
+    /// Used in the KZG pairing check to compute -π from π = kzg_eval·G₁.
     fn g1_negate_bytes(env: &Env, point: &[u8; 64]) -> Option<BytesN<64>> {
         let x = &point[0..32];
         let y = &point[32..64];
+        // Identity element: y = 0 → its own negation
         if y.iter().all(|&b| b == 0) {
             return Some(BytesN::from_array(env, point));
         }

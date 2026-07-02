@@ -291,7 +291,7 @@ impl CovenantSettlement {
             let record = SettlementRecord {
                 settlement_hash: settlement_hash.clone(),
                 compliance_tier,
-                asset: recipient.clone(),
+                asset: asset.clone(),
                 amount,
                 sender_commitment: inputs.get(2).unwrap(),
                 recipient_commitment,
@@ -312,9 +312,11 @@ impl CovenantSettlement {
                 .set(&StorageKey::SettlementByIndex(count), &settlement_hash);
             env.storage().persistent().set(&K_SETTLE_CNT, &(count + 1));
 
+            // Emit tier and settlement_hash only — amount/min_received omitted to
+            // preserve privacy (amount is a private witness in the ZK circuit).
             env.events().publish(
                 (symbol_short!("COVENANT"), symbol_short!("SETTLED")),
-                (settlement_hash, compliance_tier, min_received),
+                (settlement_hash, compliance_tier),
             );
 
             settled += 1;
@@ -438,16 +440,9 @@ impl CovenantSettlement {
             return true;
         }
 
-        // ── Fallback: transcript binding check ────────────────────────────────
-        // (Used in testnet when verifier contract not set)
-        if let Some(pi0) = public_inputs.get(0) {
-            let pi_arr = pi0.to_array();
-            let mut msg = Bytes::new(env);
-            for b in arr[..32].iter() { msg.push_back(*b); }
-            for b in pi_arr.iter() { msg.push_back(*b); }
-            let _h: [u8; 32] = env.crypto().sha256(&msg).into();
-        }
-        true
+        // No verifier configured — reject the proof rather than silently accept it.
+        // Operators must initialize the contract with a valid UltraHonkVerifier address.
+        false
     }
 }
 

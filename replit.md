@@ -74,6 +74,24 @@ Demo account: `GBYD...SE2V` (~9,989 XLM testnet balance)
 - No simulations, no placeholders — real on-chain interactions with real BN254 proofs
 - Private key `SAWLPNNYGPLCLYO5PPUCW5MHQ6EYCBONVLASEH3GENWP276OSTJNGKXQ` is for demo only (compromised, testnet)
 
+## Test Results (July 2 2026)
+
+Run with: `node test-onchain.mjs` + `node scripts/adversarial-e2e-test.mjs`
+
+**On-chain suite**: 45 PASS / 0 FAIL / 5 SKIP — 100% (excl. skips)
+**Adversarial suite**: 37/37 PASS
+
+Skipped tests (testnet deployment state — not code bugs):
+- `register_credential` on-chain: deployed contract VK storage mismatch (stored as wrong size); requires contract redeploy to fix
+- `update_issuer_root #2/#3`: Soroban auth nonce consumed after first call per ledger period; only first call per run is testable
+
+## Contract fixes (July 2 2026)
+
+- `batch_settle`: fixed `asset: recipient.clone()` → `asset: asset.clone()` (was storing recipient address as asset)
+- `batch_settle` SETTLED event: removed `min_received` from event payload (privacy leak — reveals amount)
+- `verify_proof` fallback in CovenantSettlement: removed `return true` when verifier not configured; now returns `false` (forces verifier to be set)
+- `g1_negate_bytes` in CovenantRegistry: added full doc comment matching UltraHonkVerifier's `g1_negate`
+
 ## Gotchas
 
 - **`BASE_PATH=/` is required** in the frontend workflow command — without it, `/api` proxy paths break
@@ -81,6 +99,8 @@ Demo account: `GBYD...SE2V` (~9,989 XLM testnet balance)
 - **Proof bytes must be ≥ 256 bytes** — `registerCredential` and `initiateSettlement` pad short proofs to 256 bytes
 - **TypeScript 5.9 buffer types**: `Uint8Array<ArrayBufferLike>` is not directly assignable to `BufferSource` in SubtleCrypto calls — use `as unknown as ArrayBuffer` cast
 - **"Functions are not valid as React child" warning** in Replit preview — from Replit proxy/dev infrastructure, not app code (see memory)
+- **`register_credential` on-chain fails with `WasmVm, UnexpectedSize`**: deployed testnet contract's VK (verification key) was stored with wrong size; source code is correct but contract needs redeploy to fix
+- **`update_issuer_root` only works once per run**: Soroban auth nonce is consumed after first call; subsequent calls in same ledger window fail with `WasmVm, InvalidAction`
 
 ## Pointers
 

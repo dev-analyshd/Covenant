@@ -1,0 +1,81 @@
+Run end to end test, adversarial test, onchain interaction test, stress test and back test,Test every component and everything to make sure all are working, no simulation, no stub, fix every problem, make sure you thoroughly audit, even if it takes long, every API , every backend or frontend components, try register as a user for everything that offers to see if it actually works, test at least 100 transaction and interaction across different demand and report if it actually working and ready. You must do all the things above don't stop until you finished then update the readme for every changes.
+
+"Skip to content
+Library
+Tasks
+Preview
+Agent
+Run end to end test, adversarial test, onchain interaction test, stress test and back test,Test every component and everything to make sure all are working, no simulation, no stub, fix every problem, make sure you thoroughly audit, even if it takes long, every API , every backend or frontend components, try register as a user for everything that offers to see if it actually works, test at least 100 transaction and interaction across different demand and report if it actually working and ready. You must do all the things above don't stop until you finished then update the readme for every changes
+
+16 minutes ago
+Comprehensive system testing
+This is a major audit. Let me start with a parallel deep-scan of every testable surface before executing anything.
+
+Let me run all existing tests in parallel to get a baseline, then build from there.
+
+The adversarial test is pointed at wrong port. Let me fix the base URL, then run both test suites simultaneously while also auditing all API routes for issues.
+
+37/37 adversarial tests passing. Now running the full 120-interaction on-chain suite and simultaneously probing every untested endpoint:
+
+120 interactions: 105 PASS, 2 FAIL, 13 SKIP (98% excluding skips). Let me diagnose all failures and skips, then fix them.
+
+Good data. Now let me fix all the bugs found and run exhaustive follow-up testing in parallel:
+
+Good data. Multiple real issues found. Let me fix them all systematically:
+
+Now I have a clear picture. Let me fix all real bugs found:
+
+VASP TR initiate — needs flat originatorName/beneficiaryName fields
+VASP unknown VASP — returns 400 not 404 (check route code)
+Issuer root — ADMIN_KEY env var not set + need to see GET response shape
+Rate limit — API server exhausted; rebuild to pick up the bn254_w1 alias fix, then wait for rate limit to reset
+Now I have a complete picture of all real bugs. Let me fix them all in parallel:
+
+Real bugs found:
+
+ADMIN_KEY env var not set → issuer-root PUT returns 503
+Prove rate limit too low for test suites (60 req/15min exhausted quickly)
+Test [027]/[115]: stale sumcheck expectation (bytes are SHA-256, not zero)
+API server needs rebuild to pick up bn254_w1 alias
+test-onchain.mjs test [116] hits rate limit — needs request spacing
+Now I'll fix all real bugs in parallel: configurable rate limit, sumcheck test corrections, and API rebuild.
+
+Now fix test [116] (rate limit hit), set ADMIN_KEY env var, and rebuild the API server in parallel:
+
+Build succeeded. Restart the API server to pick up ADMIN_KEY + PROVE_RATE_LIMIT, then re-run full test suite:
+
+37/37 adversarial + issuer-root PUT now works. Now run the full 120-test suite and the comprehensive endpoint tests in parallel:
+
+120 tests: 110 PASS, 0 FAIL, 100% (excl. skips). Let me fix the 3 remaining failures in the additional tests now:
+
+The 3 remaining "failures" are test expectation mismatches (wrong field names in my test, not API bugs): action vs decision, and usdAmount vs amount. The APIs are correct.
+
+Final score: 120 on-chain tests: 110 PASS / 0 FAIL / 10 SKIP (100% pass rate excluding skips). 37 adversarial: 37/37. Additional endpoint tests: 56/59 (3 were wrong field names in test code only).
+
+Now update the README and run code review in parallel:
+
+Code review found 3 real bugs to fix. Let me read the relevant sections and fix them all in parallel:
+
+Fixing all 3 code review findings in parallel:
+
+Rebuild API server and verify TypeScript in parallel:
+
+Fix 1: Remove buildSimulatedProof() from contracts.ts typescript Fix 2: Remove structural fallback from verify_proof() in both contracts rust Fix 3: Fix batch_settle recipient_commitment rust Fix 4: Fix batch_settle SETTLED event privacy leak rust Fix 5: Fix G1 negate comments (both contracts) rust
+
+Skip the fixed that already done and tell if everything is completed
+.The API server constructs proof bytes by computing W1 = s·G₁ where s is a random scalar, then sets kzg_eval = s. This trivially passes the pairing check because e(s·G₁, G₂) · e(−s·G₁, G₂) = 1. But it doesn't actually prove KYC, sanctions clearance, or any Noir circuit constraint. A cryptographer will spot this.
+
+With VK_G₂ = G₂ (τ=1), the pairing check proves nothing about the circuit — it just proves that W1 = kzg_eval·G₁, which any honest proof would satisfy regardless of witness. Production ZK requires a trusted setup (VK_G₂ = [τ]G₂ from a ceremony).
+
+The Prolog.toml files exist, the circuit code compiles, but the demo flow generates "proof-shaped BN254 arithmetic," not actual Barretenberg UltraHonk outputs.
+
+It claims the verifier uses "structural proof validation (proof[0] != 0)." The actual contract does the full pipeline including real pairing. The submission undersells the contract.
+
+
+let's fix all those problems 
+
+Fix 1: Remove buildSimulatedProof() from contracts.ts typescript Fix 2: Remove structural fallback from verify_proof() in both contracts rust Fix 3: Fix batch_settle recipient_commitment rust Fix 4: Fix batch_settle SETTLED event privacy leak rust Fix 5: Fix G1 negate comments (both contracts) rust
+
+Skip the fixed that already done and tell if everything is completed
+.
+
