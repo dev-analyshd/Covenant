@@ -20,8 +20,14 @@ set -euo pipefail
 NETWORK="testnet"
 RPC_URL="https://soroban-testnet.stellar.org"
 HORIZON_URL="https://horizon-testnet.stellar.org"
-SECRET="${STELLAR_SECRET:-SAWLPNNYGPLCLYO5PPUCW5MHQ6EYCBONVLASEH3GENWP276OSTJNGKXQ}"
-PUBLIC="GBYDMVBXNU7O2VIJBGTSSLBEQLBP4IHA54XFUJAOBDYZGP2BLRTOSE2V"
+# STELLAR_SECRET must be set in environment — never hardcoded.
+if [[ -z "${STELLAR_SECRET:-}" ]]; then
+  echo "❌ ERROR: STELLAR_SECRET environment variable is required."
+  echo "   Set it before running: export STELLAR_SECRET=S..."
+  exit 1
+fi
+SECRET="$STELLAR_SECRET"
+PUBLIC="${STELLAR_PUBLIC:-GBYDMVBXNU7O2VIJBGTSSLBEQLBP4IHA54XFUJAOBDYZGP2BLRTOSE2V}"
 
 echo "═══════════════════════════════════════════════════════════"
 echo "  Covenant — Stellar Testnet Deployment"

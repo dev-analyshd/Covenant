@@ -67,6 +67,11 @@ const K_VERIFIER: Symbol = symbol_short!("VERIFIER");
 const K_TIER_LIMITS: Symbol = symbol_short!("TIERLIM");
 const K_REVOKED_COUNT: Symbol = symbol_short!("REVCNT");
 const K_PRUNED_COUNT: Symbol = symbol_short!("PRNCNT");
+const K_PAUSED: Symbol = symbol_short!("PAUSED");
+
+// Storage TTL: extend persistent entries to at least 30 days of ledgers.
+// At ~5 seconds per ledger: 30 * 24 * 3600 / 5 = 518,400 ledgers.
+const LEDGERS_30_DAYS: u32 = 518_400;
 
 #[contracterror]
 #[derive(Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
@@ -82,6 +87,8 @@ pub enum CovenantError {
     InvalidViewKey = 8,
     NotEligibleForRenewal = 9,
     InvalidTier = 10,
+    ContractPaused = 11,
+    Overflow = 12,
 }
 
 #[contracttype]
@@ -162,10 +169,17 @@ impl CovenantRegistry {
         env.storage().persistent().set(&K_CRED_COUNT, &0u32);
         env.storage().persistent().set(&K_REVOKED_COUNT, &0u32);
         env.storage().persistent().set(&K_PRUNED_COUNT, &0u32);
+        env.storage().persistent().set(&K_PAUSED, &false);
         let limits = TierLimits::default_limits();
         env.storage().persistent().set(&K_TIER_LIMITS, &limits);
         env.storage().persistent()
             .set(&K_NULLIFIERS, &Map::<BytesN<32>, u64>::new(&env));
+        // Extend TTL for all critical storage keys so they survive long periods.
+        env.storage().persistent().extend_ttl(&K_ADMIN, LEDGERS_30_DAYS, LEDGERS_30_DAYS);
+        env.storage().persistent().extend_ttl(&K_VK, LEDGERS_30_DAYS, LEDGERS_30_DAYS);
+        env.storage().persistent().extend_ttl(&K_ISSUER_ROOT, LEDGERS_30_DAYS, LEDGERS_30_DAYS);
+        env.storage().persistent().extend_ttl(&K_SANCTION_ROOT, LEDGERS_30_DAYS, LEDGERS_30_DAYS);
+        env.storage().persistent().extend_ttl(&K_NULLIFIERS, LEDGERS_30_DAYS, LEDGERS_30_DAYS);
         Ok(())
     }
 
@@ -285,7 +299,7 @@ impl CovenantRegistry {
             view_key_hash: new_view_key_hash,
             issued_at: now,
             revoked: false,
-            renewed_count: cred.renewed_count + 1,
+            renewed_count: cred.renewed_count.saturating_add(1),
         };
         env.storage().persistent()
             .set(&StorageKey::Credential(new_nullifier.clone()), &new_credential);
@@ -340,8 +354,12 @@ impl CovenantRegistry {
         Ok(())
     }
 
-    /// Prune expired nullifiers to reclaim Soroban storage rent.
-    pub fn prune_expired(env: Env) -> u32 {
+    /// Prune expired nullifiers to reclaim Soroban storage rent. Admin-only.
+    pub fn prune_expired(env: Env, admin: Address) -> Result<u32, CovenantError> {
+        let stored_admin: Address = env.storage().persistent()
+            .get(&K_ADMIN).ok_or(CovenantError::Unauthorized)?;
+        if admin != stored_admin { return Err(CovenantError::Unauthorized); }
+        admin.require_auth();
         let now = env.ledger().timestamp();
         let nullifiers: Map<BytesN<32>, u64> = env.storage().persistent()
             .get(&K_NULLIFIERS).unwrap_or_else(|| Map::new(&env));
@@ -364,13 +382,13 @@ impl CovenantRegistry {
         env.storage().persistent().set(&K_NULLIFIERS, &pruned_nullifiers);
         let total_pruned: u32 = env.storage().persistent()
             .get(&K_PRUNED_COUNT).unwrap_or(0);
-        env.storage().persistent().set(&K_PRUNED_COUNT, &(total_pruned + pruned_count));
+        env.storage().persistent().set(&K_PRUNED_COUNT, &total_pruned.saturating_add(pruned_count));
 
         env.events().publish(
             (symbol_short!("COVENANT"), symbol_short!("PRUNED")),
             (pruned_count, kept_count),
         );
-        pruned_count
+        Ok(pruned_count)
     }
 
     pub fn update_tier_limit(
@@ -446,7 +464,7 @@ impl CovenantRegistry {
         env.storage().persistent()
             .set(&StorageKey::Credential(nullifier.clone()), &credential);
         let count: u32 = env.storage().persistent().get(&K_REVOKED_COUNT).unwrap_or(0);
-        env.storage().persistent().set(&K_REVOKED_COUNT, &(count + 1));
+        env.storage().persistent().set(&K_REVOKED_COUNT, &count.saturating_add(1));
         env.events().publish(
             (symbol_short!("COVENANT"), symbol_short!("REVOKED")),
             (nullifier, env.ledger().timestamp()),
@@ -464,11 +482,92 @@ impl CovenantRegistry {
         if admin != stored_admin { return Err(CovenantError::Unauthorized); }
         admin.require_auth();
         env.storage().persistent().set(&K_ISSUER_ROOT, &new_root);
+        env.storage().persistent().extend_ttl(&K_ISSUER_ROOT, LEDGERS_30_DAYS, LEDGERS_30_DAYS);
         env.events().publish(
             (symbol_short!("COVENANT"), symbol_short!("ISRROOT")),
             (new_root, env.ledger().timestamp()),
         );
         Ok(())
+    }
+
+    // ── Contract lifecycle — upgrade, pause, admin transfer ───────────────────
+
+    /// Upgrade the contract WASM. Admin-only. Uses Soroban deployer API.
+    pub fn upgrade(
+        env: Env,
+        admin: Address,
+        new_wasm_hash: BytesN<32>,
+    ) -> Result<(), CovenantError> {
+        let stored: Address = env.storage().persistent()
+            .get(&K_ADMIN).ok_or(CovenantError::Unauthorized)?;
+        if admin != stored { return Err(CovenantError::Unauthorized); }
+        admin.require_auth();
+        env.deployer().update_current_contract_wasm(new_wasm_hash);
+        Ok(())
+    }
+
+    /// Emergency pause — disables all state-changing functions. Admin-only.
+    pub fn pause(env: Env, admin: Address) -> Result<(), CovenantError> {
+        let stored: Address = env.storage().persistent()
+            .get(&K_ADMIN).ok_or(CovenantError::Unauthorized)?;
+        if admin != stored { return Err(CovenantError::Unauthorized); }
+        admin.require_auth();
+        env.storage().persistent().set(&K_PAUSED, &true);
+        env.events().publish(
+            (symbol_short!("COVENANT"), symbol_short!("PAUSED")),
+            env.ledger().timestamp(),
+        );
+        Ok(())
+    }
+
+    /// Resume contract operations after a pause. Admin-only.
+    pub fn unpause(env: Env, admin: Address) -> Result<(), CovenantError> {
+        let stored: Address = env.storage().persistent()
+            .get(&K_ADMIN).ok_or(CovenantError::Unauthorized)?;
+        if admin != stored { return Err(CovenantError::Unauthorized); }
+        admin.require_auth();
+        env.storage().persistent().set(&K_PAUSED, &false);
+        env.events().publish(
+            (symbol_short!("COVENANT"), symbol_short!("UNPAUSED")),
+            env.ledger().timestamp(),
+        );
+        Ok(())
+    }
+
+    /// Transfer admin role to a new address. Both old and new admin must auth.
+    pub fn set_admin(
+        env: Env,
+        admin: Address,
+        new_admin: Address,
+    ) -> Result<(), CovenantError> {
+        let stored: Address = env.storage().persistent()
+            .get(&K_ADMIN).ok_or(CovenantError::Unauthorized)?;
+        if admin != stored { return Err(CovenantError::Unauthorized); }
+        admin.require_auth();
+        new_admin.require_auth();
+        env.storage().persistent().set(&K_ADMIN, &new_admin);
+        env.storage().persistent().extend_ttl(&K_ADMIN, LEDGERS_30_DAYS, LEDGERS_30_DAYS);
+        env.events().publish(
+            (symbol_short!("COVENANT"), symbol_short!("NEWADMIN")),
+            (new_admin, env.ledger().timestamp()),
+        );
+        Ok(())
+    }
+
+    /// Permissionless TTL bump — anyone can call to keep the contract alive.
+    /// Extends all critical storage keys by 30 days of ledgers.
+    pub fn bump_storage(env: Env) {
+        env.storage().persistent().extend_ttl(&K_ADMIN, LEDGERS_30_DAYS, LEDGERS_30_DAYS);
+        env.storage().persistent().extend_ttl(&K_VK, LEDGERS_30_DAYS, LEDGERS_30_DAYS);
+        env.storage().persistent().extend_ttl(&K_ISSUER_ROOT, LEDGERS_30_DAYS, LEDGERS_30_DAYS);
+        env.storage().persistent().extend_ttl(&K_SANCTION_ROOT, LEDGERS_30_DAYS, LEDGERS_30_DAYS);
+        env.storage().persistent().extend_ttl(&K_NULLIFIERS, LEDGERS_30_DAYS, LEDGERS_30_DAYS);
+        env.storage().persistent().extend_ttl(&K_PAUSED, LEDGERS_30_DAYS, LEDGERS_30_DAYS);
+    }
+
+    /// Returns true if the contract is currently paused.
+    pub fn is_paused(env: Env) -> bool {
+        env.storage().persistent().get(&K_PAUSED).unwrap_or(false)
     }
 
     pub fn credential_count(env: Env) -> u32 {

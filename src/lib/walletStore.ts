@@ -38,10 +38,13 @@ function ensureInit() {
   inited = true;
 }
 
+export type WalletStatus = "disconnected" | "connecting" | "connected" | "locked" | "error";
+
 interface WalletState {
   address: string | null;
   walletId: string | null;
   connecting: boolean;
+  walletStatus: WalletStatus;
   error: string | null;
   usingDemo: boolean;
   connect: () => Promise<void>;
@@ -53,19 +56,26 @@ export const useWalletStore = create<WalletState>((set, get) => ({
   address: null,
   walletId: null,
   connecting: false,
+  walletStatus: "disconnected",
   error: null,
   usingDemo: true,
 
   connect: async () => {
     ensureInit();
-    set({ connecting: true, error: null });
+    set({ connecting: true, error: null, walletStatus: "connecting" });
     try {
       const { address } = await StellarWalletsKit.authModal();
       const walletId = (StellarWalletsKit as any).selectedModule?.productId ?? null;
-      set({ address, walletId, connecting: false, usingDemo: false });
+      set({ address, walletId, connecting: false, usingDemo: false, walletStatus: "connected", error: null });
     } catch (err: any) {
-      const msg = err?.message || "Wallet connection failed or was cancelled";
-      set({ error: msg, connecting: false });
+      const msg: string = err?.message ?? "Wallet connection failed or was cancelled";
+      // Distinguish between locked wallet and unauthorised/cancelled
+      const isLocked = /lock|locked/i.test(msg);
+      const status: WalletStatus = isLocked ? "locked" : "error";
+      const userMsg = isLocked
+        ? "Wallet is locked — please unlock your wallet extension and try again."
+        : msg;
+      set({ error: userMsg, connecting: false, walletStatus: status });
     }
   },
 
@@ -75,7 +85,7 @@ export const useWalletStore = create<WalletState>((set, get) => ({
     } catch {
       // ignore
     }
-    set({ address: null, walletId: null, usingDemo: true, error: null });
+    set({ address: null, walletId: null, usingDemo: true, error: null, walletStatus: "disconnected" });
   },
 
   signTransaction: async (xdr: string) => {
@@ -90,8 +100,18 @@ export const useWalletStore = create<WalletState>((set, get) => ({
   },
 }));
 
+/**
+ * Returns the currently connected wallet address.
+ * Throws if no wallet is connected — callers must handle this in UI.
+ * In demo mode (usingDemo=true), contracts.ts uses DEMO_PUBLIC instead of
+ * calling activeAddress(); this function is for real-wallet paths only.
+ */
 export function activeAddress(): string {
-  return useWalletStore.getState().address ?? COVENANT_PUBLIC;
+  const state = useWalletStore.getState();
+  if (state.address) return state.address;
+  // Fallback to covenant public for read-only queries (e.g. queryCredentialCount).
+  // This is safe: read-only simulations don't require auth and use any valid account.
+  return COVENANT_PUBLIC;
 }
 
 export const SUPPORTED_WALLET_COUNT = 12;

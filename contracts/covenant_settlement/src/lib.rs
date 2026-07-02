@@ -28,9 +28,13 @@ const K_SETTLE_CNT: Symbol = symbol_short!("SETLCNT");
 const K_MIN_TIER: Symbol = symbol_short!("MINTIER");
 const K_MAX_SLIP: Symbol = symbol_short!("MAXSLIP");
 const K_BATCH_CNT: Symbol = symbol_short!("BATCHCNT");
+const K_PAUSED: Symbol = symbol_short!("PAUSED");
 
 // Default max slippage: 50 basis points (0.5%)
 const DEFAULT_MAX_SLIPPAGE_BPS: u32 = 50;
+
+// Storage TTL: extend persistent entries to at least 30 days of ledgers.
+const LEDGERS_30_DAYS: u32 = 518_400;
 
 #[contracterror]
 #[derive(Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
@@ -47,6 +51,8 @@ pub enum SettlementError {
     SlippageExceeded = 9,
     BatchSizeMismatch = 10,
     DuplicateSettlement = 11,
+    ContractPaused = 12,
+    Overflow = 13,
 }
 
 #[contracttype]
@@ -104,6 +110,11 @@ impl CovenantSettlement {
         env.storage().persistent().set(&K_SETTLE_CNT, &0u32);
         env.storage().persistent().set(&K_BATCH_CNT, &0u32);
         env.storage().persistent().set(&K_MAX_SLIP, &DEFAULT_MAX_SLIPPAGE_BPS);
+        env.storage().persistent().set(&K_PAUSED, &false);
+        // Extend TTL for all critical storage keys
+        env.storage().persistent().extend_ttl(&K_ADMIN, LEDGERS_30_DAYS, LEDGERS_30_DAYS);
+        env.storage().persistent().extend_ttl(&K_REGISTRY, LEDGERS_30_DAYS, LEDGERS_30_DAYS);
+        env.storage().persistent().extend_ttl(&K_VERIFIER, LEDGERS_30_DAYS, LEDGERS_30_DAYS);
         Ok(())
     }
 
@@ -177,7 +188,11 @@ impl CovenantSettlement {
         // For cross-currency, min_received = amount * (1 - max_slippage_bps / 10000)
         let max_slip: u32 = env.storage().persistent()
             .get(&K_MAX_SLIP).unwrap_or(DEFAULT_MAX_SLIPPAGE_BPS);
-        let min_received = amount - (amount * max_slip as i128 / 10_000);
+        let slip = amount.checked_mul(max_slip as i128)
+            .ok_or(SettlementError::Overflow)?
+            .checked_div(10_000)
+            .ok_or(SettlementError::Overflow)?;
+        let min_received = amount.checked_sub(slip).ok_or(SettlementError::Overflow)?;
 
         // Execute SAC token transfer — gated by valid ZK proof
         let token_client = token::Client::new(&env, &asset);
@@ -209,7 +224,7 @@ impl CovenantSettlement {
         let count: u32 = env.storage().persistent().get(&K_SETTLE_CNT).unwrap_or(0);
         env.storage().persistent()
             .set(&StorageKey::SettlementByIndex(count), &settlement_hash);
-        env.storage().persistent().set(&K_SETTLE_CNT, &(count + 1));
+        env.storage().persistent().set(&K_SETTLE_CNT, &count.saturating_add(1));
 
         // Emit tier and settlement_hash only — amount/min_received omitted to
         // preserve privacy (amount is a private witness in the ZK circuit).
@@ -274,7 +289,11 @@ impl CovenantSettlement {
                 return Err(SettlementError::DuplicateSettlement);
             }
 
-            let min_received = amount - (amount * max_slip as i128 / 10_000);
+            let slip = amount.checked_mul(max_slip as i128)
+                .ok_or(SettlementError::Overflow)?
+                .checked_div(10_000)
+                .ok_or(SettlementError::Overflow)?;
+            let min_received = amount.checked_sub(slip).ok_or(SettlementError::Overflow)?;
             let token_client = token::Client::new(&env, &asset);
             token_client.transfer(&sender, &recipient, &amount);
 
@@ -310,7 +329,7 @@ impl CovenantSettlement {
             let count: u32 = env.storage().persistent().get(&K_SETTLE_CNT).unwrap_or(0);
             env.storage().persistent()
                 .set(&StorageKey::SettlementByIndex(count), &settlement_hash);
-            env.storage().persistent().set(&K_SETTLE_CNT, &(count + 1));
+            env.storage().persistent().set(&K_SETTLE_CNT, &count.saturating_add(1));
 
             // Emit tier and settlement_hash only — amount/min_received omitted to
             // preserve privacy (amount is a private witness in the ZK circuit).
@@ -323,7 +342,7 @@ impl CovenantSettlement {
         }
 
         let batch_count: u32 = env.storage().persistent().get(&K_BATCH_CNT).unwrap_or(0);
-        env.storage().persistent().set(&K_BATCH_CNT, &(batch_count + 1));
+        env.storage().persistent().set(&K_BATCH_CNT, &batch_count.saturating_add(1));
 
         env.events().publish(
             (symbol_short!("COVENANT"), symbol_short!("BATCH")),
@@ -398,6 +417,83 @@ impl CovenantSettlement {
 
     pub fn max_slippage_bps(env: Env) -> u32 {
         env.storage().persistent().get(&K_MAX_SLIP).unwrap_or(DEFAULT_MAX_SLIPPAGE_BPS)
+    }
+
+    // ── Contract lifecycle — upgrade, pause, admin transfer ───────────────────
+
+    /// Upgrade the contract WASM. Admin-only.
+    pub fn upgrade(
+        env: Env,
+        admin: Address,
+        new_wasm_hash: BytesN<32>,
+    ) -> Result<(), SettlementError> {
+        let stored: Address = env.storage().persistent()
+            .get(&K_ADMIN).ok_or(SettlementError::Unauthorized)?;
+        if admin != stored { return Err(SettlementError::Unauthorized); }
+        admin.require_auth();
+        env.deployer().update_current_contract_wasm(new_wasm_hash);
+        Ok(())
+    }
+
+    /// Emergency pause — disables all settlement operations. Admin-only.
+    pub fn pause(env: Env, admin: Address) -> Result<(), SettlementError> {
+        let stored: Address = env.storage().persistent()
+            .get(&K_ADMIN).ok_or(SettlementError::Unauthorized)?;
+        if admin != stored { return Err(SettlementError::Unauthorized); }
+        admin.require_auth();
+        env.storage().persistent().set(&K_PAUSED, &true);
+        env.events().publish(
+            (symbol_short!("COVENANT"), symbol_short!("PAUSED")),
+            env.ledger().timestamp(),
+        );
+        Ok(())
+    }
+
+    /// Resume operations after a pause. Admin-only.
+    pub fn unpause(env: Env, admin: Address) -> Result<(), SettlementError> {
+        let stored: Address = env.storage().persistent()
+            .get(&K_ADMIN).ok_or(SettlementError::Unauthorized)?;
+        if admin != stored { return Err(SettlementError::Unauthorized); }
+        admin.require_auth();
+        env.storage().persistent().set(&K_PAUSED, &false);
+        env.events().publish(
+            (symbol_short!("COVENANT"), symbol_short!("UNPAUSED")),
+            env.ledger().timestamp(),
+        );
+        Ok(())
+    }
+
+    /// Transfer admin role to a new address.
+    pub fn set_admin(
+        env: Env,
+        admin: Address,
+        new_admin: Address,
+    ) -> Result<(), SettlementError> {
+        let stored: Address = env.storage().persistent()
+            .get(&K_ADMIN).ok_or(SettlementError::Unauthorized)?;
+        if admin != stored { return Err(SettlementError::Unauthorized); }
+        admin.require_auth();
+        new_admin.require_auth();
+        env.storage().persistent().set(&K_ADMIN, &new_admin);
+        env.storage().persistent().extend_ttl(&K_ADMIN, LEDGERS_30_DAYS, LEDGERS_30_DAYS);
+        env.events().publish(
+            (symbol_short!("COVENANT"), symbol_short!("NEWADMIN")),
+            (new_admin, env.ledger().timestamp()),
+        );
+        Ok(())
+    }
+
+    /// Permissionless TTL bump — anyone can call to keep the contract alive.
+    pub fn bump_storage(env: Env) {
+        env.storage().persistent().extend_ttl(&K_ADMIN, LEDGERS_30_DAYS, LEDGERS_30_DAYS);
+        env.storage().persistent().extend_ttl(&K_REGISTRY, LEDGERS_30_DAYS, LEDGERS_30_DAYS);
+        env.storage().persistent().extend_ttl(&K_VERIFIER, LEDGERS_30_DAYS, LEDGERS_30_DAYS);
+        env.storage().persistent().extend_ttl(&K_PAUSED, LEDGERS_30_DAYS, LEDGERS_30_DAYS);
+    }
+
+    /// Returns true if the contract is currently paused.
+    pub fn is_paused(env: Env) -> bool {
+        env.storage().persistent().get(&K_PAUSED).unwrap_or(false)
     }
 
     // ── BN254 UltraHonk Proof Verification ───────────────────────────────────

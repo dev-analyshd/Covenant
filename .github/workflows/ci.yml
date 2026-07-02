@@ -6,25 +6,143 @@ on:
     branches: [main]
 
 jobs:
-  test-contracts:
+  # ── Rust contracts: lint + test + audit ─────────────────────────────────────
+  contracts:
+    name: Rust contracts
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions-rs/toolchain@v1
-        with:
-          toolchain: stable
-          target: wasm32-unknown-unknown
-      - run: cargo test
 
-  test-frontend:
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy, rustfmt
+
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy (no warnings)
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Run tests
+        run: cargo test --all
+
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+
+      - name: Dependency security audit
+        run: cargo audit
+
+      - name: Build release WASM
+        run: cargo build --release --target wasm32-unknown-unknown
+
+  # ── Node.js API server: lint + type-check + test ────────────────────────────
+  api-server:
+    name: API server
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          node-version: '20'
-      - run: npm ci
-      - run: npm run build
+          node-version: '22'
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: latest
+
+      - name: Get pnpm store
+        id: pnpm-cache
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_OUTPUT
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
+          key: ${{ runner.os }}-pnpm-${{ hashFiles('**/pnpm-lock.yaml') }}
+
+      - name: Install dependencies
+        run: pnpm install --filter @workspace/api-server
+
+      - name: Type-check
+        run: pnpm --filter @workspace/api-server exec tsc --noEmit
+
+      - name: Build
+        run: pnpm --filter @workspace/api-server run build
+
+      - name: Dependency security audit
+        run: pnpm audit --prod
+
+      - name: Run adversarial API tests
+        run: |
+          node --enable-source-maps artifacts/api-server/dist/index.mjs &
+          SERVER_PID=$!
+          sleep 3
+          node scripts/adversarial-e2e-test.mjs
+          kill $SERVER_PID
+        env:
+          PORT: '3000'
+          # Tests run without auth keys — API_KEY not set → dev mode (unauthenticated)
+          NODE_ENV: test
+
+  # ── Frontend: type-check + build ────────────────────────────────────────────
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: latest
+
+      - name: Install dependencies
+        run: pnpm install
+
+      - name: Type-check
+        run: pnpm exec tsc --noEmit
+
+      - name: Build
+        run: pnpm run build
         env:
           PORT: '5000'
           BASE_PATH: '/'
+          VITE_NETWORK: testnet
+
+      - name: Dependency security audit
+        run: pnpm audit --prod
+
+  # ── Secret scanning ──────────────────────────────────────────────────────────
+  secrets-scan:
+    name: Secret scanning
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install gitleaks
+        run: |
+          curl -sSL https://github.com/gitleaks/gitleaks/releases/download/v8.18.4/gitleaks_8.18.4_linux_x64.tar.gz | tar xz
+          sudo mv gitleaks /usr/local/bin/
+
+      - name: Scan for secrets
+        run: gitleaks detect --source . --verbose --no-git

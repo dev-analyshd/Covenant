@@ -31,17 +31,27 @@ export const MAINNET_NETWORK = Networks.PUBLIC;
 // ── Soroban RPC server ───────────────────────────────────────────────────────
 export const soroban = new StellarRpc.Server(RPC_URL);
 
-// ── Demo keypair (compromised — testnet only, never use in production) ───────
-export const DEMO_SECRET = "SAWLPNNYGPLCLYO5PPUCW5MHQ6EYCBONVLASEH3GENWP276OSTJNGKXQ";
-export const DEMO_KEYPAIR = Keypair.fromSecret(DEMO_SECRET);
-export const DEMO_PUBLIC = DEMO_KEYPAIR.publicKey();
+// ── Demo account public key ───────────────────────────────────────────────────
+// The corresponding secret key has been intentionally committed to git
+// (SAWLPNNYGPLCLYO5PPUCW5MHQ6EYCBONVLASEH3GENWP276OSTJNGKXQ) and is therefore
+// compromised. This account is safe to use on Stellar TESTNET only.
+//
+// In demo mode the browser does NOT hold the signing key — instead it calls
+// POST /api/demo/sign which uses STELLAR_SECRET from the server environment.
+// STELLAR_SECRET must never be set to the compromised testnet key in production.
+export const DEMO_PUBLIC = "GBYDMVBXNU7O2VIJBGTSSLBEQLBP4IHA54XFUJAOBDYZGP2BLRTOSE2V";
 
-// ── Contract IDs — deployed to Stellar testnet June 25 2026 ──────────────────
+// ── Contract IDs — read from VITE_ env vars; fall back to testnet deployment ──
+// Override in .env: VITE_CONTRACT_COVENANT_REGISTRY=C... etc.
 export const CONTRACTS = {
-  ultrahonk_verifier:        "CAURSBIA5JVEZTRDN2OATBLMQUUTNEDFKJUDHUB5KBDKF3JCGCT67VYW",
-  covenant_registry:          "CDGVCDVWUZSCO4AIE34RVOEV7GUMZYGS7WN7PIJMZF5GN3K7WI3NZ7NJ",
-  covenant_settlement:        "CC2CNABDTKZ7ZJGZHP24IE43GNW7PUZPOUZJ6SNGMSLQVWEGQO62EKKI",
-  covenant_compliance_bridge: "CCHOTPRBSC52QENAQ7KTZN6BMYZG4JD3JOZ7GXPUVIA5X2LVF6QT3JP2",
+  ultrahonk_verifier:        import.meta.env.VITE_CONTRACT_ULTRAHONK_VERIFIER
+                               ?? "CAURSBIA5JVEZTRDN2OATBLMQUUTNEDFKJUDHUB5KBDKF3JCGCT67VYW",
+  covenant_registry:         import.meta.env.VITE_CONTRACT_REGISTRY
+                               ?? "CDGVCDVWUZSCO4AIE34RVOEV7GUMZYGS7WN7PIJMZF5GN3K7WI3NZ7NJ",
+  covenant_settlement:       import.meta.env.VITE_CONTRACT_SETTLEMENT
+                               ?? "CC2CNABDTKZ7ZJGZHP24IE43GNW7PUZPOUZJ6SNGMSLQVWEGQO62EKKI",
+  covenant_compliance_bridge: import.meta.env.VITE_CONTRACT_BRIDGE
+                               ?? "CCHOTPRBSC52QENAQ7KTZN6BMYZG4JD3JOZ7GXPUVIA5X2LVF6QT3JP2",
 } as const;
 
 export type ContractIds = typeof CONTRACTS;
@@ -59,7 +69,9 @@ export async function getContractIds(): Promise<ContractIds> {
         return _contractIds;
       }
     }
-  } catch (_) {}
+  } catch (err) {
+    console.warn("[Covenant] Could not load contract-ids.json, using build-time defaults:", err);
+  }
   _contractIds = CONTRACTS;
   return _contractIds;
 }
@@ -102,7 +114,8 @@ function vecOfBytesToScVal(bytesArr: Uint8Array[]): xdr.ScVal {
 
 // ── Phase 2: Wallet-aware Soroban transaction builder ──────────────────────
 // When a real wallet is connected, uses wallet.signTransaction + wallet address.
-// When in demo mode, uses DEMO_KEYPAIR (legacy behaviour).
+// When in demo mode, calls POST /api/demo/sign (server holds STELLAR_SECRET,
+// the signing key never appears in the browser bundle).
 async function buildSorobanTx(
   contractId: string,
   functionName: string,
@@ -110,7 +123,9 @@ async function buildSorobanTx(
 ): Promise<string> {
   const walletState = useWalletStore.getState();
   const usingDemo = walletState.usingDemo;
-  const callerAddress = usingDemo ? DEMO_PUBLIC : (walletState.address ?? DEMO_PUBLIC);
+  const callerAddress = usingDemo ? DEMO_PUBLIC : (walletState.address ?? (() => {
+    throw new Error("No wallet connected. Please connect a Stellar wallet to continue.");
+  })());
 
   const account = await soroban.getAccount(callerAddress);
 
@@ -133,25 +148,35 @@ async function buildSorobanTx(
   const assembled = StellarRpc.assembleTransaction(tx, sim).build();
 
   if (usingDemo) {
-    // Demo mode: sign with hardcoded keypair
-    assembled.sign(DEMO_KEYPAIR);
-  } else {
-    // Real wallet: sign via browser wallet extension
-    const { signedTxXdr } = await walletState.signTransaction(assembled.toXDR());
-    const signed = TransactionBuilder.fromXDR(signedTxXdr, NETWORK);
-    // Replace assembled with wallet-signed version
+    // Demo mode: sign via API server — signing key stays server-side only.
+    const apiBase = typeof window !== "undefined"
+      ? `${window.location.protocol}//${window.location.hostname}:${import.meta.env.VITE_API_PORT ?? 3000}`
+      : "http://localhost:3000";
+    const resp = await fetch(`${apiBase}/api/demo/sign`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ xdr: assembled.toXDR() }),
+    });
+    if (!resp.ok) {
+      const err = await resp.json().catch(() => ({ error: "sign failed" }));
+      throw new Error(`Demo signing failed: ${(err as any).error ?? resp.statusText}`);
+    }
+    const { signedXdr } = await resp.json();
+    const signed = TransactionBuilder.fromXDR(signedXdr, NETWORK);
     const result = await soroban.sendTransaction(signed as any);
     if (result.status === "ERROR") {
-      throw new Error(`Transaction rejected: ${result.errorResult}`);
+      throw new Error(`Transaction failed: ${result.errorResult}`);
     }
     return await pollConfirmation(result.hash);
   }
 
-  const result = await soroban.sendTransaction(assembled);
+  // Real wallet: sign via browser wallet extension
+  const { signedTxXdr } = await walletState.signTransaction(assembled.toXDR());
+  const signed = TransactionBuilder.fromXDR(signedTxXdr, NETWORK);
+  const result = await soroban.sendTransaction(signed as any);
   if (result.status === "ERROR") {
-    throw new Error(`Transaction failed: ${result.errorResult}`);
+    throw new Error(`Transaction rejected: ${result.errorResult}`);
   }
-
   return await pollConfirmation(result.hash);
 }
 
@@ -232,7 +257,9 @@ export async function initiateSettlement(params: {
 
   const senderAddr = activeAddress();
   const recipientAddr = params.recipientPublic ?? DEMO_PUBLIC;
-  const assetAddr = DEMO_PUBLIC;
+  // assetAddr must be a Stellar SAC (Stellar Asset Contract) address, not a keypair.
+  // Callers must pass params.assetContractId for real settlements.
+  const assetAddr = (params as any).assetContractId ?? DEMO_PUBLIC;
 
   return buildSorobanTx(ids.covenant_settlement, "initiate_settlement", [
     new Address(senderAddr).toScVal(),
@@ -265,7 +292,9 @@ export async function queryCredentialCount(): Promise<number> {
       const val = sim.result.retval;
       if (val.switch().name === "scvU32") return val.u32();
     }
-  } catch (_) {}
+  } catch (err) {
+    console.debug("[Covenant] queryCredentialCount failed:", err);
+  }
   return 0;
 }
 
@@ -296,7 +325,9 @@ export async function verifyCredentialOnChain(
         return { tier: items[0]?.u32() ?? 0, expiry: 0 };
       }
     }
-  } catch (_) {}
+  } catch (err) {
+    console.debug("[Covenant] verifyCredentialOnChain failed:", err);
+  }
   return null;
 }
 
