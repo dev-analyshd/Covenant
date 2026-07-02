@@ -23,17 +23,16 @@ export const TESTNET_HORIZON = "https://horizon-testnet.stellar.org";
 export const TESTNET_RPC = "https://soroban-testnet.stellar.org";
 export const NETWORK_PASSPHRASE = Networks.TESTNET;
 
-// Demo signing uses server-side POST /api/demo/sign — the secret never
-// enters the browser bundle. COVENANT_KEYPAIR is only used for legacy
-// Horizon account lookups (public key only). No hardcoded secret.
+// COVENANT_KEYPAIR is an ephemeral key used ONLY for on-chain lookups (public key only).
+// No secret ever enters the browser bundle.
 //
-// ⚠️ TESTNET-ONLY: The key below is the well-known compromised testnet demo key
-// (GBYDMV...). It has been publicly disclosed and MUST NOT be used on mainnet.
-// For production, all signing goes through a connected wallet extension.
-const _DEMO_SECRET = import.meta.env.VITE_STELLAR_SECRET_KEY ?? "";
-export const COVENANT_KEYPAIR = _DEMO_SECRET
-  ? Keypair.fromSecret(_DEMO_SECRET)
-  : Keypair.random();  // ephemeral key — signing requires wallet connection
+// Signing paths:
+//   Demo mode  → POST /api/demo/sign  (server-side, secret stays on server)
+//   Wallet mode → wallet extension signTransaction()  (user holds key, never server)
+//
+// ⚠️ NEVER set a real secret via a VITE_ environment variable — VITE_ vars are
+// bundled into the client-side JavaScript and visible to any user of the page.
+export const COVENANT_KEYPAIR = Keypair.random(); // ephemeral — no secret in bundle
 export const COVENANT_PUBLIC = COVENANT_KEYPAIR.publicKey();
 
 export const server = new Horizon.Server(TESTNET_HORIZON);
@@ -136,12 +135,30 @@ export async function submitTx(tx: any) {
   return server.submitTransaction(tx);
 }
 
+// ── Demo account public key (lazy-fetched from server) ───────────────────────
+// The secret lives only on the server; the frontend only needs the public key
+// to load the account sequence number for tx construction.
+let _demoPubKey: string | null = null;
+async function getDemoPubKey(): Promise<string> {
+  if (_demoPubKey) return _demoPubKey;
+  try {
+    const resp = await fetch("/api/demo/pubkey");
+    if (resp.ok) {
+      const data = await resp.json();
+      if (data.publicKey) { _demoPubKey = data.publicKey; return _demoPubKey!; }
+    }
+  } catch { /* fall through */ }
+  return COVENANT_PUBLIC; // ephemeral fallback — tx will fail if account not funded
+}
+
 // ── Send XLM payment (Phase 2: wallet-aware) ────────────────────────────────
 // When a real wallet is connected:
 //   1. Build the transaction with wallet's public key as source
 //   2. Sign via the wallet extension (signTransaction)
 //   3. Submit to Horizon
-// When in demo mode: sign with COVENANT_KEYPAIR (legacy behaviour)
+// When in demo mode: build the unsigned tx, POST to /api/demo/sign (server holds
+//   the secret), receive signed XDR back, then submit.  The secret NEVER enters
+//   the browser bundle.
 export async function sendPayment(params: {
   toPublic: string;
   amount: string;
@@ -149,8 +166,49 @@ export async function sendPayment(params: {
 }): Promise<string> {
   const walletState = useWalletStore.getState();
   const usingDemo = walletState.usingDemo;
-  const fromPublic = usingDemo ? COVENANT_PUBLIC : (walletState.address ?? COVENANT_PUBLIC);
 
+  if (usingDemo) {
+    // Demo path: server-side signing — secret stays on the server
+    const fromPublic = await getDemoPubKey();
+    const account = await server.loadAccount(fromPublic);
+    const txBuilder = new TransactionBuilder(account, {
+      fee: BASE_FEE,
+      networkPassphrase: NETWORK_PASSPHRASE,
+    }).addOperation(
+      Operation.payment({
+        destination: params.toPublic,
+        asset: Asset.native(),
+        amount: params.amount,
+      })
+    );
+    if (params.memo) txBuilder.addMemo(Memo.text(params.memo.slice(0, 28)));
+    const tx = txBuilder.setTimeout(30).build();
+
+    const signResp = await fetch("/api/demo/sign", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ txXdr: tx.toXDR() }),
+    });
+    if (!signResp.ok) {
+      const err = await signResp.json().catch(() => ({}));
+      throw new Error(`Demo sign failed: ${(err as any).error || signResp.statusText}`);
+    }
+    const { signedTxXdr } = await signResp.json();
+
+    const result = await fetch(`${TESTNET_HORIZON}/transactions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ tx: signedTxXdr }),
+    });
+    const data = await result.json();
+    if (!data.hash) {
+      throw new Error(`Payment failed: ${data.title ?? data.extras?.result_codes?.transaction ?? "unknown error"}`);
+    }
+    return data.hash as string;
+  }
+
+  // Real wallet path: build → sign via extension → submit
+  const fromPublic = walletState.address ?? COVENANT_PUBLIC;
   const account = await server.loadAccount(fromPublic);
   const txBuilder = new TransactionBuilder(account, {
     fee: BASE_FEE,
@@ -162,18 +220,9 @@ export async function sendPayment(params: {
       amount: params.amount,
     })
   );
-  if (params.memo) {
-    txBuilder.addMemo(Memo.text(params.memo.slice(0, 28)));
-  }
+  if (params.memo) txBuilder.addMemo(Memo.text(params.memo.slice(0, 28)));
   const tx = txBuilder.setTimeout(30).build();
 
-  if (usingDemo) {
-    tx.sign(COVENANT_KEYPAIR);
-    const result = await server.submitTransaction(tx);
-    return (result as any).hash as string;
-  }
-
-  // Real wallet path: sign via extension, then submit
   const { signedTxXdr } = await walletState.signTransaction(tx.toXDR());
   const result = await fetch(`${TESTNET_HORIZON}/transactions`, {
     method: "POST",

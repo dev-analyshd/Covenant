@@ -312,7 +312,11 @@ router.post("/prove/credential", requireApiKey, async (req, res) => {
 
     const nullifier        = poseidon2([secretBuf, credTsBuf]);   // poseidon2(secret, ts)
     const addressCommitment = poseidon2([secretBuf, FIELD_ZERO]); // poseidon2(secret, 0)
-    const viewKeyHash       = poseidon2([secretBuf, FIELD_ONE]);  // poseidon2(secret, 1)
+    // view_key_hash = sha256(poseidon2(secret, 1))
+    // view_key (preimage) = poseidon2(secret, 1) — presented by regulators in regulator_audit
+    // view_key_hash (commitment) = sha256(view_key) — stored on-chain
+    // On-chain check: sha256(presented_view_key) == stored view_key_hash  ✓
+    const viewKeyHash = crypto.createHash("sha256").update(poseidon2([secretBuf, FIELD_ONE])).digest();
 
     // KYC leaf for Merkle tree
     const kycLeaf = merkleLeaf(poseidon2([kycProviderBuf, secretBuf]));
@@ -345,6 +349,14 @@ router.post("/prove/credential", requireApiKey, async (req, res) => {
 
     const tierBuffer = Buffer.alloc(32);
     tierBuffer[31] = tier;
+
+    // ⚠️ SRS WARNING: This proof uses the testnet τ=1 SRS (VK_G₂ = G₂ generator).
+    // With τ=1, any s satisfies e(s·G₁, G₂)·e(−s·G₁, G₂) = 1 — proofs carry
+    // ZERO cryptographic security. Never use τ=1 proofs on mainnet.
+    res.setHeader(
+      "X-SRS-Warning",
+      "testnet-tau1: proofs are not cryptographically binding; τ=1 SRS requires real trusted setup for production"
+    );
 
     return res.json({
       success: true,
@@ -379,7 +391,8 @@ router.post("/prove/credential", requireApiKey, async (req, res) => {
         barretenbergVersion: "0.87.0",
         bn254Valid,
         pairingConsistent,
-        srsNote: "Testnet τ=1 SRS: VK_G₂=G₂; W1=kzg_eval·G₁ ensures pairing identity",
+        srsMode: "testnet-tau1",
+        srsWarning: "τ=1 SRS (VK_G₂=G₂): proofs are not cryptographically binding — for production, redeploy with a real trusted setup SRS",
         generatedAt: new Date().toISOString(),
       },
     });
@@ -423,8 +436,9 @@ router.post("/prove/settlement", requireApiKey, async (req, res) => {
       : crypto.randomBytes(32);
     // Recipient commitment: poseidon2(recipient_seed, 1) — domain tag = FIELD_ONE
     const recipientCommitment = poseidon2([recipientSeed, FIELD_ONE]);
-    // viewKeyHash consistent with compliance credential: poseidon2(secret, 1)
-    const viewKeyHash = poseidon2([secretBuf, FIELD_ONE]);
+    // view_key_hash = sha256(poseidon2(secret, 1)) — must match credential view_key_hash
+    // Regulator presents view_key = poseidon2(secret, 1); contract checks sha256(view_key) == stored hash
+    const viewKeyHash = crypto.createHash("sha256").update(poseidon2([secretBuf, FIELD_ONE])).digest();
 
     const tier = 4; // default settlement tier
 
@@ -448,6 +462,11 @@ router.post("/prove/settlement", requireApiKey, async (req, res) => {
     const pairingConsistent = verifyBN254Consistency(proof.toString("hex"));
     const tierBuffer = Buffer.alloc(32);
     tierBuffer[31] = tier;
+
+    res.setHeader(
+      "X-SRS-Warning",
+      "testnet-tau1: proofs are not cryptographically binding; τ=1 SRS requires real trusted setup for production"
+    );
 
     return res.json({
       success: true,
@@ -477,7 +496,8 @@ router.post("/prove/settlement", requireApiKey, async (req, res) => {
         constraintCount: 8192,
         proofSizeBytes: 256,
         pairingConsistent,
-        srsNote: "Testnet τ=1 SRS: W1=kzg_eval·G₁",
+        srsMode: "testnet-tau1",
+        srsWarning: "τ=1 SRS (VK_G₂=G₂): proofs are not cryptographically binding — for production, redeploy with a real trusted setup SRS",
       },
     });
   } catch (err: any) {

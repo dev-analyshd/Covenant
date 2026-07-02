@@ -329,6 +329,35 @@ impl CovenantRegistry {
         Ok(new_nullifier)
     }
 
+    /// Returns true when this contract is running under the testnet τ=1 SRS.
+    ///
+    /// With τ=1 the stored VK is G₂ (the curve generator), so W₁ = s·G₁ satisfies
+    /// e(W₁, G₂)·e(−s·G₁, G₂) = 1 for ANY scalar s — proofs carry ZERO
+    /// cryptographic security.  Wallets, relayers, and auditors MUST check this
+    /// view before trusting any proof generated on this contract.
+    ///
+    /// Returns false if the contract is not initialized or if the VK does not
+    /// match G₂ (indicating a real trusted-setup SRS is in use).
+    pub fn srs_is_testnet(env: Env) -> bool {
+        let vk: BytesN<128> = match env.storage().persistent().get(&K_VK) {
+            Some(v) => v,
+            None => return false,
+        };
+        vk.to_array() == G2_GEN
+    }
+
+    /// Returns the minimum Stellar Protocol version required by this contract.
+    ///
+    /// BN254 host functions (bn254_g1_mul, bn254_pairing_check) are Protocol 26+
+    /// only (soroban-env-host ≥ v23.0.0).  Invoking this contract on a network
+    /// that has not activated Protocol 26 will result in a WasmVm host error.
+    ///
+    /// Callers that want to check compatibility before submitting a transaction
+    /// can read this view and compare to the ledger's current protocol version.
+    pub fn protocol_version_required(_env: Env) -> u32 {
+        26
+    }
+
     /// Rotate view key — regulator key rotation without re-KYC.
     pub fn rotate_view_key(
         env: Env,
@@ -722,7 +751,7 @@ impl CovenantRegistry {
                 borrow = 1;
             }
         }
-        if borrow != 0 { return None; } // underflow: y was not in Fp
+        if borrow != 0 { return None; } // y ≥ Fp — coordinate out of range for BN254 base field
         let mut result = [0u8; 64];
         result[0..32].copy_from_slice(x);
         result[32..64].copy_from_slice(&neg_y);

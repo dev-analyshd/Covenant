@@ -141,8 +141,19 @@ fn main(
     let address_commitment = poseidon2::hash([credential_secret, 0]);
 
     // View key hash: enables regulator selective disclosure
-    // Regulator derives: view_key = poseidon2(credential_secret || regulator_pk)
-    // We publish poseidon2(view_key) so the contract can verify disclosure
+    //
+    // Architecture:
+    //   view_key        = poseidon2(credential_secret || 1)  ← preimage; regulator presents this
+    //   view_key_hash   = sha256(view_key)                   ← commitment stored on-chain
+    //
+    // The circuit outputs the poseidon2 field element as `view_key_hash`.  The
+    // off-chain prover (wasm-prover.ts / prove.ts) wraps it with SHA-256 before
+    // submitting as public_inputs[3], making it match the on-chain verification:
+    //   CovenantRegistry.regulator_audit: sha256(presented_view_key) == stored_view_key_hash ✓
+    //   CovenantRegistry.rotate_view_key: sha256(old_view_key)        == stored_view_key_hash ✓
+    //
+    // Production upgrade: replace constant `1` with the regulator's public key so
+    // view keys are regulator-specific and non-transferable.
     let view_key_hash = poseidon2::hash([credential_secret, 1]);
 
     (nullifier, compliance_tier, address_commitment, view_key_hash)
