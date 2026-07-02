@@ -479,6 +479,10 @@ impl UltraHonkVerifier {
                 borrow = 1;
             }
         }
+        // Underflow guard: y was not in [0, Fp) — reject as invalid point coordinate
+        if borrow != 0 {
+            return Err(VerifierError::G1NegationFailed);
+        }
 
         let mut result = [0u8; 64];
         result[0..32].copy_from_slice(x);

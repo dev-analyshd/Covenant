@@ -183,13 +183,19 @@ impl CovenantSettlement {
         let token_client = token::Client::new(&env, &asset);
         token_client.transfer(&sender, &recipient, &amount);
 
+        // Derive recipient_commitment = SHA-256(encrypted_trail) — commits to
+        // encrypted recipient data without revealing identity on-chain.
+        let mut trail_msg = Bytes::new(&env);
+        for b in encrypted_trail.to_array().iter() { trail_msg.push_back(*b); }
+        let recipient_commitment: BytesN<32> = env.crypto().sha256(&trail_msg).into();
+
         let record = SettlementRecord {
             settlement_hash: settlement_hash.clone(),
             compliance_tier,
             asset,
             amount,
             sender_commitment,
-            recipient_commitment: BytesN::from_array(&env, &[0u8; 32]),
+            recipient_commitment,
             timestamp: env.ledger().timestamp(),
             ledger: env.ledger().sequence(),
             status: SettlementStatus::Completed,
@@ -205,9 +211,11 @@ impl CovenantSettlement {
             .set(&StorageKey::SettlementByIndex(count), &settlement_hash);
         env.storage().persistent().set(&K_SETTLE_CNT, &(count + 1));
 
+        // Emit tier and settlement_hash only — amount/min_received omitted to
+        // preserve privacy (amount is a private witness in the ZK circuit).
         env.events().publish(
             (symbol_short!("COVENANT"), symbol_short!("SETTLED")),
-            (settlement_hash.clone(), compliance_tier, min_received),
+            (settlement_hash.clone(), compliance_tier),
         );
 
         Ok(settlement_hash)
