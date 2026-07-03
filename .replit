@@ -47,7 +47,7 @@ outputType = "console"
 
 [[workflows.workflow.tasks]]
 task = "shell.exec"
-args = "PORT=3000 node --enable-source-maps /home/runner/workspace/artifacts/api-server/dist/index.mjs"
+args = "cd /home/runner/workspace/artifacts/api-server && pnpm run build && PORT=3000 node --enable-source-maps dist/index.mjs"
 waitForPort = 3000
 
 [agent]
