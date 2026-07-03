@@ -2,32 +2,38 @@
 // Covenant API — Authentication & Authorization Middleware
 // ============================================================================
 // Three protection levels:
-//   requireApiKey   — any valid API key (callers, VASPs)
-//   requireAdminKey — admin API key only (issuer-root updates, governance)
-//   requireRegulatorKey — regulator key (SAR/STR exports, audit access)
+//   requireApiKey          — any valid API key (callers, VASPs)
+//   requireAdminKey        — admin API key only (issuer-root updates, governance)
+//   requireRegulatorKey    — raw regulator key, used ONLY for POST /regulator/login
+//   requireRegulatorSession— short-lived signed session token (all other regulator routes)
 //
 // Keys are loaded from environment variables. In production, rotate via secret
 // manager (HashiCorp Vault, AWS Secrets Manager) and never hardcode.
 //
-// Header: Authorization: Bearer <key>
+// Header: Authorization: Bearer <key|token>
 // ============================================================================
 
 import type { Request, Response, NextFunction } from "express";
 import { auditLog } from "../lib/auditLog.js";
+import { validateSessionToken, type SessionPayload } from "../lib/sessionStore.js";
+
+// ── Extend Express Request with regulator session ─────────────────────────────
+declare global {
+  namespace Express {
+    interface Request {
+      regulatorSession?: SessionPayload;
+    }
+  }
+}
 
 function extractBearer(req: Request): string | null {
   const header = req.headers.authorization ?? "";
   if (header.startsWith("Bearer ")) return header.slice(7).trim();
-  // Also accept X-API-Key for legacy callers
   const xKey = req.headers["x-api-key"];
   if (typeof xKey === "string" && xKey.length > 0) return xKey.trim();
   return null;
 }
 
-/** Require any valid API key. Rejects with 401/503 if missing/wrong.
- *  Fails closed in production; in development an unset key allows same-origin
- *  demo traffic through (the frontend itself has no key to send) but this must
- *  never be the behavior once NODE_ENV=production is set for a real deployment. */
 export function requireApiKey(req: Request, res: Response, next: NextFunction): void {
   const apiKey = process.env.API_KEY;
   if (!apiKey) {
@@ -47,11 +53,9 @@ export function requireApiKey(req: Request, res: Response, next: NextFunction): 
   next();
 }
 
-/** Require admin API key. Used for governance operations. */
 export function requireAdminKey(req: Request, res: Response, next: NextFunction): void {
   const adminKey = process.env.ADMIN_API_KEY;
   if (!adminKey) {
-    // ADMIN_API_KEY not configured — block all admin operations
     res.status(503).json({ error: "Admin operations unavailable — ADMIN_API_KEY not configured" });
     return;
   }
@@ -64,11 +68,13 @@ export function requireAdminKey(req: Request, res: Response, next: NextFunction)
   next();
 }
 
-/** Require regulator API key. Used for SAR/STR exports and audit endpoints. */
+/**
+ * Raw key check — used ONLY for POST /api/regulator/login.
+ * All other regulator routes must use requireRegulatorSession.
+ */
 export function requireRegulatorKey(req: Request, res: Response, next: NextFunction): void {
   const regulatorKey = process.env.REGULATOR_API_KEY;
   if (!regulatorKey) {
-    // REGULATOR_API_KEY not configured — block all regulatory data access
     res.status(503).json({ error: "Regulator access unavailable — REGULATOR_API_KEY not configured" });
     return;
   }
@@ -78,6 +84,34 @@ export function requireRegulatorKey(req: Request, res: Response, next: NextFunct
     res.status(401).json({ error: "Unauthorized — regulator key required" });
     return;
   }
-  auditLog("regulator_access", { ip: req.ip, path: req.path, method: req.method });
+  next();
+}
+
+/**
+ * Session-token check — required for all regulator routes except login.
+ * Validates the HMAC-signed session token, checks expiry, checks revocation,
+ * then attaches the decoded payload to req.regulatorSession for downstream
+ * use (jurisdiction scoping, audit trail identity).
+ */
+export function requireRegulatorSession(req: Request, res: Response, next: NextFunction): void {
+  const token = extractBearer(req);
+  if (!token) {
+    res.status(401).json({ error: "Regulator session required — POST /api/regulator/login first" });
+    return;
+  }
+  const session = validateSessionToken(token);
+  if (!session) {
+    auditLog("regulator_session_invalid", { ip: req.ip, path: req.path });
+    res.status(401).json({ error: "Invalid or expired session — please log in again" });
+    return;
+  }
+  req.regulatorSession = session;
+  auditLog("regulator_access", {
+    ip: req.ip,
+    path: req.path,
+    method: req.method,
+    sub: session.sub,
+    jurisdictions: session.jurisdictions,
+  });
   next();
 }

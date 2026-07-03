@@ -13,7 +13,7 @@
 // ============================================================================
 
 import { Router } from "express";
-import { requireRegulatorKey } from "../middleware/auth.js";
+import { requireRegulatorSession } from "../middleware/auth.js";
 import { auditLog } from "../lib/auditLog.js";
 
 const router = Router();
@@ -108,22 +108,24 @@ ${txs}
 // ── POST /api/export/sar ──────────────────────────────────────────────────────
 // #20: Requires regulator API key — SAR data is compliance-sensitive.
 // #26: All access is audit-logged with IP, time, and jurisdiction.
-router.post("/export/sar", requireRegulatorKey, async (req, res) => {
+router.post("/export/sar", requireRegulatorSession, async (req, res) => {
   try {
+    const session = req.regulatorSession!;
+    const isFatf = session.jurisdictions.includes("FATF");
     const {
-      settlements = [],
-      regulatorId = "REGULATOR",
-      jurisdiction = "FCA (UK)",
+      settlements: rawSettlements = [],
+      regulatorId = session.sub,
+      jurisdiction = session.jurisdictions[0] ?? "FCA (UK)",
       includeXml = true,
     } = req.body;
 
-    if (!Array.isArray(settlements)) {
-      return res.status(400).json({ error: "settlements must be an array" });
-    }
+    // Scope settlements to regulator's jurisdiction
+    const settlements: SettlementEntry[] = (rawSettlements as SettlementEntry[]).filter(
+      (s) => !s.jurisdiction || isFatf || session.jurisdictions.includes(s.jurisdiction)
+    );
 
     const filingDate = new Date().toISOString();
 
-    // Structured audit entry (#26)
     auditLog("sar_export", {
       ip: req.ip,
       regulatorId,
@@ -222,18 +224,21 @@ router.post("/export/sar", requireRegulatorKey, async (req, res) => {
 // ── POST /api/export/str ──────────────────────────────────────────────────────
 // #20: Requires regulator API key.
 // #26: Access is audit-logged.
-router.post("/export/str", requireRegulatorKey, async (req, res) => {
+router.post("/export/str", requireRegulatorSession, async (req, res) => {
   try {
+    const session = req.regulatorSession!;
+    const isFatf = session.jurisdictions.includes("FATF");
     const {
-      settlements = [],
-      regulatorId = "REGULATOR",
-      jurisdiction = "FCA (UK)",
-      threshold = 10000, // STR threshold (varies by jurisdiction)
+      settlements: rawSettlements = [],
+      regulatorId = session.sub,
+      jurisdiction = session.jurisdictions[0] ?? "FCA (UK)",
+      threshold = 10000,
     } = req.body;
 
-    if (!Array.isArray(settlements)) {
-      return res.status(400).json({ error: "settlements must be an array" });
-    }
+    // Scope settlements to regulator's jurisdiction
+    const settlements: SettlementEntry[] = (rawSettlements as SettlementEntry[]).filter(
+      (s) => !s.jurisdiction || isFatf || session.jurisdictions.includes(s.jurisdiction)
+    );
 
     const filingDate = new Date().toISOString();
 

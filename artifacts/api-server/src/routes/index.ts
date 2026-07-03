@@ -5,6 +5,7 @@ import aspRouter from "./asp";
 import exportRouter from "./export";
 import vaspRouter from "./vasp";
 import demoRouter from "./demo";
+import regulatorRouter from "./regulator";
 
 const router: IRouter = Router();
 
@@ -14,5 +15,6 @@ router.use(aspRouter);
 router.use(exportRouter);
 router.use(vaspRouter);
 router.use(demoRouter);
+router.use(regulatorRouter);
 
 export default router;
