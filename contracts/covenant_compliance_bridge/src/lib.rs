@@ -29,6 +29,10 @@ const K_XSETL_CNT: Symbol = symbol_short!("XSETLCNT");
 // DEX contract address for cross-currency path payments (e.g. Phoenix, SoroSwap).
 // Must implement: swap(sender, src_asset, src_amount, dst_asset, min_dst_amount, recipient) -> i128
 const K_DEX: Symbol = symbol_short!("DEX");
+const K_PAUSED: Symbol = symbol_short!("PAUSED");
+
+// Storage TTL: extend persistent entries to at least 30 days of ledgers.
+const LEDGERS_30_DAYS: u32 = 518_400;
 
 #[contracterror]
 #[derive(Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
@@ -42,6 +46,7 @@ pub enum BridgeError {
     InvalidInputs = 6,
     SameAsset = 7,
     NoDexConfigured = 8,
+    ContractPaused = 9,
 }
 
 #[contracttype]
@@ -88,6 +93,59 @@ impl CovenantComplianceBridge {
         env.storage().persistent().set(&K_VERIFIER, &verifier);
         env.storage().persistent().set(&K_MIN_TIER, &min_tier);
         env.storage().persistent().set(&K_XSETL_CNT, &0u32);
+        env.storage().persistent().set(&K_PAUSED, &false);
+        Ok(())
+    }
+
+    /// Reverts with `ContractPaused` if the circuit breaker is engaged.
+    fn check_not_paused(env: &Env) -> Result<(), BridgeError> {
+        let paused: bool = env.storage().persistent().get(&K_PAUSED).unwrap_or(false);
+        if paused {
+            return Err(BridgeError::ContractPaused);
+        }
+        Ok(())
+    }
+
+    /// Emergency pause — disables cross-currency settlements. Admin-only.
+    pub fn pause(env: Env, admin: Address) -> Result<(), BridgeError> {
+        let stored: Address = env.storage().persistent()
+            .get(&K_ADMIN).ok_or(BridgeError::Unauthorized)?;
+        if admin != stored { return Err(BridgeError::Unauthorized); }
+        admin.require_auth();
+        env.storage().persistent().set(&K_PAUSED, &true);
+        env.events().publish(
+            (symbol_short!("BRIDGE"), symbol_short!("PAUSED")),
+            env.ledger().timestamp(),
+        );
+        Ok(())
+    }
+
+    /// Resume operations after a pause. Admin-only.
+    pub fn unpause(env: Env, admin: Address) -> Result<(), BridgeError> {
+        let stored: Address = env.storage().persistent()
+            .get(&K_ADMIN).ok_or(BridgeError::Unauthorized)?;
+        if admin != stored { return Err(BridgeError::Unauthorized); }
+        admin.require_auth();
+        env.storage().persistent().set(&K_PAUSED, &false);
+        env.events().publish(
+            (symbol_short!("BRIDGE"), symbol_short!("UNPAUSED")),
+            env.ledger().timestamp(),
+        );
+        Ok(())
+    }
+
+    pub fn is_paused(env: Env) -> bool {
+        env.storage().persistent().get(&K_PAUSED).unwrap_or(false)
+    }
+
+    /// Transfer admin to a new address. Admin-only.
+    pub fn set_admin(env: Env, admin: Address, new_admin: Address) -> Result<(), BridgeError> {
+        let stored: Address = env.storage().persistent()
+            .get(&K_ADMIN).ok_or(BridgeError::Unauthorized)?;
+        if admin != stored { return Err(BridgeError::Unauthorized); }
+        admin.require_auth();
+        env.storage().persistent().set(&K_ADMIN, &new_admin);
+        env.storage().persistent().extend_ttl(&K_ADMIN, LEDGERS_30_DAYS, LEDGERS_30_DAYS);
         Ok(())
     }
 
@@ -139,6 +197,7 @@ impl CovenantComplianceBridge {
         encrypted_trail: BytesN<64>,
         view_key_hash: BytesN<32>,
     ) -> Result<BytesN<32>, BridgeError> {
+        Self::check_not_paused(&env)?;
         sender.require_auth();
 
         if src_asset == dst_asset {

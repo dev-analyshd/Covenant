@@ -64,7 +64,8 @@ Covenant's solution: **Configurable privacy with provable compliance** — prove
 │  │          address commitments, view_key_hashes            │  │
 │  │  register_credential(proof, public_inputs) → nullifier   │  │
 │  │  verify_credential(nullifier) → (tier, expiry)           │  │
-│  │  revoke_credential(admin, nullifier) [AUTH_REQUIRED]     │  │
+│  │  revoke_credential(admin, nullifier, reason_code)         │  │
+│  │    [AUTH_REQUIRED]                                        │  │
 │  └──────────────────────────────────────────────────────────┘  │
 │  ┌──────────────────────────────────────────────────────────┐  │
 │  │ CovenantSettlement                                       │  │

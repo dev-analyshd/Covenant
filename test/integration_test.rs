@@ -145,7 +145,7 @@ mod integration {
         assert_eq!(tier, 5);
 
         // Admin revokes credential
-        registry.revoke_credential(&admin, &nullifier);
+        registry.revoke_credential(&admin, &nullifier, &1u32);
 
         // Verify MUST PANIC after revocation
         registry.verify_credential(&nullifier);
@@ -208,6 +208,6 @@ mod integration {
         registry.register_credential(&user, &proof, &pis);
 
         // Attacker tries to revoke — MUST PANIC
-        registry.revoke_credential(&attacker, &nullifier);
+        registry.revoke_credential(&attacker, &nullifier, &1u32);
     }
 }

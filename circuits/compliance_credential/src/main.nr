@@ -112,7 +112,17 @@ fn main(
 
     // =========================================================================
     // CONSTRAINT 3: Risk score is within acceptable range for requested tier
+    //
+    // risk_score is bounded to [0, 100] first — without this, a malicious
+    // prover could pass an out-of-range risk_score alongside an inflated
+    // tier_threshold and still satisfy `risk_score <= tier_threshold` even
+    // though compute_tier()'s cascading if/else already treats any value
+    // above 76 as Tier 1, this bound keeps the two public-facing invariants
+    // (risk_score is a percentile-style score, and tier_threshold is one of
+    // the four documented cutoffs) consistent for downstream verifiers/UIs
+    // that read risk_score off of an event or side-channel.
     // =========================================================================
+    assert(risk_score <= 100, "risk_score out of range (0-100)");
     assert(risk_score <= tier_threshold, "Risk score exceeds tier threshold");
 
     // =========================================================================

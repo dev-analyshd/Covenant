@@ -28,7 +28,7 @@ const CONTRACTS = [
     functions: [
       { name: "register_credential(proof, public_inputs)", ret: "BytesN<32>" },
       { name: "verify_credential(nullifier)", ret: "(tier, expiry)" },
-      { name: "revoke_credential(admin, nullifier)", ret: "()" },
+      { name: "revoke_credential(admin, nullifier, reason_code)", ret: "()" },
       { name: "get_tier_by_commitment(addr_commitment)", ret: "u32" },
     ],
     protocol26: [],

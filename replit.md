@@ -258,6 +258,34 @@ Skipped tests (testnet deployment state — not code bugs):
 - Removed an orphaned dead file, `src/components/Dashboard.tsx` (unused, superseded by `src/pages/Dashboard.tsx`).
 - VASP counterparty responses (`artifacts/api-server/src/routes/vasp.ts`) are intentionally simulated — there is no real external bank/VASP network to integrate with in a demo environment; this is clearly commented in source and is an accepted, honest limitation rather than a hidden mock. Real bilateral VASP integration requires actual partnership agreements, out of scope here.
 
+### Round 5 (July 3 2026) — Production readiness checklist triage
+
+A large external "Production Readiness Checklist" was reviewed line-by-line against the actual codebase. Most items in it turned out to already be implemented (see "Already satisfied" below) — the checklist was written generically and didn't reflect the current state of the repo. Genuine gaps found were fixed; items that are not code (legal, partnerships, ceremonies, audits) are listed separately as out of scope for an agent.
+
+**Real gaps found and fixed:**
+- **Pause was decorative, not enforced**: `CovenantSettlement` and `CovenantRegistry` both had `pause()`/`unpause()`/`is_paused()` and a `ContractPaused` error variant defined, but no function ever actually checked the paused flag — an admin hitting the emergency stop would not have stopped anything. Added a `check_not_paused()` guard invoked at the top of every user-facing state-changing entrypoint: `initiate_settlement`, `batch_settle` (Settlement); `register_credential`, `renew_credential`, `rotate_view_key` (Registry). Admin-only governance calls remain callable while paused (so an admin can still fix config before unpausing).
+- **ComplianceBridge had no circuit breaker at all**: added `K_PAUSED` storage, `pause()`/`unpause()`/`is_paused()`/`set_admin()`, and a `check_not_paused()` guard on `cross_currency_settlement`, bringing it to parity with the other two contracts.
+- **`revoke_credential` had no reason code**: a regulator or auditor reading the `REVOKED` event previously couldn't tell a routine/voluntary revocation from a sanctions hit or fraud case without an off-chain side channel. Added a `reason_code: u32` parameter, persisted per-nullifier (`get_revoke_reason` view) and included in the event payload. Updated the two call sites in `test/integration_test.rs` and the two doc references (`ZKExplorer.tsx`, `docs/ARCHITECTURE.md`).
+- **Circuit hardening**: `compliance_credential` circuit didn't bound `risk_score` to its documented 0–100 range before comparing it to `tier_threshold` — added `assert(risk_score <= 100, ...)` so a malformed witness can't slip an out-of-range score past the tier check.
+
+**Already satisfied by existing code (no change needed)** — confirmed while auditing against the checklist:
+- Circuit breaker primitives (`pause`/`unpause`/admin transfer/`upgrade()`) — present in Settlement + Registry (enforcement was the actual gap, now fixed above)
+- Granular contract error enums (`SettlementError`, `CovenantError`, `VerifierError`, `BridgeError`) — already fine-grained, not generic panics
+- `batch_settle` for gas-amortized bulk settlement — already implemented with per-item privacy-preserving records
+- Circuit/VK versioning and hot-swap — `UltraHonkVerifier::update_vk()` + `vk_version()` already support governance-gated VK rotation per circuit without redeploying
+- Regulator audit trail — `regulator_audit()` already emits a non-repudiable on-chain `AUDIT` event
+- CI pipeline — `.github/workflows/ci.yml` already runs Rust fmt/clippy/test/audit/wasm-build, API server typecheck/build/adversarial-e2e, frontend typecheck/build, and gitleaks secret scanning on every push/PR
+- Merkle root rotation — `update_issuer_root()` already exists and is admin-gated
+
+**Out of scope for an engineering agent** (business/legal/external actions from the checklist, cannot be "implemented" in code):
+- Powers-of-Tau trusted-setup MPC ceremony with independent participants (required before any mainnet deploy — see "Pending" below)
+- Engaging a specialist firm (Trail of Bits, Veridise, etc.) to audit the Noir circuits and BN254 proof construction
+- SOC 2 / ISO 27001 certification and any associated external audit engagement
+- Formal KYC provider partnership agreements (Coinbase, Circle, etc.) and bilateral VASP integration agreements for real Travel Rule exchange (the current VASP responses are simulated and clearly commented as such — see Round 4)
+- Legal entity formation, money-transmitter licensing, and regulatory registration in target jurisdictions
+- Government/regulator OAuth or portal integration — depends on a specific regulator's actual infrastructure, which doesn't exist for a demo
+- Hiring, staffing, or vendor procurement of any kind
+
 ### Pending (requires external action)
 
 - **Powers-of-Tau ceremony**: A real trusted-setup MPC ceremony with multiple independent participants is required before any mainnet deployment. Until then, all proofs use the τ=1 SRS and carry no cryptographic security.

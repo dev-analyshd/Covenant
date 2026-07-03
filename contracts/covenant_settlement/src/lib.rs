@@ -124,6 +124,16 @@ impl CovenantSettlement {
         Ok(())
     }
 
+    /// Reverts with `ContractPaused` if the circuit breaker is engaged.
+    /// Call this at the top of every state-changing, non-admin entrypoint.
+    fn check_not_paused(env: &Env) -> Result<(), SettlementError> {
+        let paused: bool = env.storage().persistent().get(&K_PAUSED).unwrap_or(false);
+        if paused {
+            return Err(SettlementError::ContractPaused);
+        }
+        Ok(())
+    }
+
     /// Update admin governance parameters.
     pub fn update_min_tier(env: Env, admin: Address, new_min_tier: u32) -> Result<(), SettlementError> {
         let stored: Address = env.storage().persistent().get(&K_ADMIN)
@@ -162,6 +172,7 @@ impl CovenantSettlement {
         encrypted_trail: BytesN<64>,
         view_key_hash: BytesN<32>,
     ) -> Result<BytesN<32>, SettlementError> {
+        Self::check_not_paused(&env)?;
         sender.require_auth();
 
         if public_inputs.len() < 4 {
@@ -256,6 +267,7 @@ impl CovenantSettlement {
         encrypted_trails: Vec<BytesN<64>>,
         view_key_hash: BytesN<32>,
     ) -> Result<u32, SettlementError> {
+        Self::check_not_paused(&env)?;
         sender.require_auth();
 
         let n = proofs.len();

@@ -142,6 +142,7 @@ pub enum StorageKey {
     Credential(BytesN<32>),
     TierByCommitment(BytesN<32>),
     NullifierExpiry(BytesN<32>),
+    RevokeReason(BytesN<32>),
 }
 
 #[contract]
@@ -183,6 +184,16 @@ impl CovenantRegistry {
         Ok(())
     }
 
+    /// Reverts with `ContractPaused` if the circuit breaker is engaged.
+    /// Call this at the top of every state-changing, non-admin entrypoint.
+    fn check_not_paused(env: &Env) -> Result<(), CovenantError> {
+        let paused: bool = env.storage().persistent().get(&K_PAUSED).unwrap_or(false);
+        if paused {
+            return Err(CovenantError::ContractPaused);
+        }
+        Ok(())
+    }
+
     /// Register a compliance credential after BN254 UltraHonk proof verification.
     /// public_inputs: [nullifier(32), tier_bytes(32), address_commitment(32), view_key_hash(32)]
     pub fn register_credential(
@@ -191,6 +202,7 @@ impl CovenantRegistry {
         proof: BytesN<256>,
         public_inputs: Vec<BytesN<32>>,
     ) -> Result<BytesN<32>, CovenantError> {
+        Self::check_not_paused(&env)?;
         caller.require_auth();
         if public_inputs.len() < 4 {
             return Err(CovenantError::InvalidPublicInputs);
@@ -264,6 +276,7 @@ impl CovenantRegistry {
         new_proof: BytesN<256>,
         new_public_inputs: Vec<BytesN<32>>,
     ) -> Result<BytesN<32>, CovenantError> {
+        Self::check_not_paused(&env)?;
         caller.require_auth();
         if new_public_inputs.len() < 4 {
             return Err(CovenantError::InvalidPublicInputs);
@@ -366,6 +379,7 @@ impl CovenantRegistry {
         old_view_key: BytesN<32>,
         new_view_key_hash: BytesN<32>,
     ) -> Result<(), CovenantError> {
+        Self::check_not_paused(&env)?;
         caller.require_auth();
         let mut credential: ComplianceCredential = env.storage().persistent()
             .get(&StorageKey::Credential(nullifier.clone()))
@@ -484,10 +498,17 @@ impl CovenantRegistry {
             .ok_or(CovenantError::CredentialNotFound)
     }
 
+    /// Revoke a credential. `reason_code` is a caller-defined enum stored alongside
+    /// the revocation for audit purposes (e.g. 1=sanctions hit, 2=KYC expired,
+    /// 3=fraud, 4=voluntary, 5=issuer compromised, 0=unspecified). The reason is
+    /// emitted on-chain so regulators and downstream consumers can distinguish a
+    /// routine expiry-driven revocation from an adverse one without an off-chain
+    /// side-channel.
     pub fn revoke_credential(
         env: Env,
         admin: Address,
         nullifier: BytesN<32>,
+        reason_code: u32,
     ) -> Result<(), CovenantError> {
         let stored_admin: Address = env.storage().persistent()
             .get(&K_ADMIN).ok_or(CovenantError::Unauthorized)?;
@@ -499,13 +520,20 @@ impl CovenantRegistry {
         credential.revoked = true;
         env.storage().persistent()
             .set(&StorageKey::Credential(nullifier.clone()), &credential);
+        env.storage().persistent()
+            .set(&StorageKey::RevokeReason(nullifier.clone()), &reason_code);
         let count: u32 = env.storage().persistent().get(&K_REVOKED_COUNT).unwrap_or(0);
         env.storage().persistent().set(&K_REVOKED_COUNT, &count.saturating_add(1));
         env.events().publish(
             (symbol_short!("COVENANT"), symbol_short!("REVOKED")),
-            (nullifier, env.ledger().timestamp()),
+            (nullifier, reason_code, env.ledger().timestamp()),
         );
         Ok(())
+    }
+
+    /// Returns the reason code recorded for a revoked credential, if any.
+    pub fn get_revoke_reason(env: Env, nullifier: BytesN<32>) -> Option<u32> {
+        env.storage().persistent().get(&StorageKey::RevokeReason(nullifier))
     }
 
     pub fn update_issuer_root(
