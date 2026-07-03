@@ -279,6 +279,9 @@ impl CovenantComplianceBridge {
         if arr[192] > 0x30 { return false; }
 
         // Gate 4: BN254 pairing (cross-contract delegation to verifier)
+        // Fails closed: without a configured verifier there is no cryptographic
+        // check at all, so the bridge must refuse to accept the proof rather than
+        // silently accepting it (matches CovenantRegistry / CovenantSettlement).
         if let Some(verifier) = env.storage().persistent().get::<_, Address>(&K_VERIFIER) {
             let fn_name = Symbol::new(env, "verify_settlement_proof");
             let mut args: Vec<Val> = Vec::new(env);
@@ -289,7 +292,7 @@ impl CovenantComplianceBridge {
             return true;
         }
 
-        true
+        false
     }
 }
 

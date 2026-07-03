@@ -35,6 +35,27 @@ import { requireAdminKey, requireApiKey } from "../middleware/auth.js";
 
 const router = Router();
 
+// ── Production SRS guard ─────────────────────────────────────────────────────
+// The deployed UltraHonkVerifier uses a τ=1 "identity" SRS (VK_G₂ = G₂
+// generator) — proofs built against it carry zero cryptographic security
+// (see replit.md "Testnet SRS identity (τ=1)"). That is acceptable for a
+// testnet demo but must never silently ship to a production deployment. This
+// blocks proof generation outright when NODE_ENV=production unless a real
+// trusted-setup SRS has been wired in via TRUSTED_SETUP_COMPLETE=true.
+function blockIfInsecureProductionSRS(req: any, res: any, next: any): void {
+  if (process.env.NODE_ENV === "production" && process.env.TRUSTED_SETUP_COMPLETE !== "true") {
+    res.status(503).json({
+      error:
+        "Proof generation disabled in production: the deployed verifier still uses the τ=1 testnet SRS " +
+        "(no real trusted setup). A Powers-of-Tau ceremony must be completed and TRUSTED_SETUP_COMPLETE=true " +
+        "set before proofs can be trusted on mainnet.",
+    });
+    return;
+  }
+  next();
+}
+router.use(blockIfInsecureProductionSRS);
+
 // ── Field element constants (BN254 scalar, 32-byte big-endian) ────────────────
 // These match Noir's Field literal encoding: `0 as Field` = 32 zero bytes, etc.
 const FIELD_ZERO = Buffer.alloc(32, 0);        // poseidon2 domain separator 0

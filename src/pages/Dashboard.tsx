@@ -27,7 +27,7 @@ function formatTime(date: Date): string {
 export default function Dashboard() {
   const {
     account, transactions, networkStats, credentials, settlements,
-    loading, error, refresh, lastRefresh
+    loading, error, refresh, lastRefresh, shieldedBalance
   } = useCovenantStore();
   const { address } = useWalletStore();
 
@@ -36,9 +36,10 @@ export default function Dashboard() {
   }, []);
 
   const xlmBalance = account ? formatBalance(account.balances) : "—";
-  const privateBalance = credentials.length > 0
-    ? (credentials.length * 500).toLocaleString()
-    : "0";
+  // Private balance is a ZK circuit witness — never readable on-chain by design.
+  // This is the real running total of amounts shielded this session, not a
+  // fabricated formula derived from credential count.
+  const privateBalance = shieldedBalance.toLocaleString(undefined, { maximumFractionDigits: 2 });
   const lastLedger = networkStats?.ledger?.sequence ?? "—";
   const feeMode = networkStats?.fee_stats?.fee_charged?.mode
     ? (parseInt(networkStats.fee_stats.fee_charged.mode) / 1e7).toFixed(5) + " XLM"

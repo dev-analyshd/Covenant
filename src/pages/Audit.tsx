@@ -1,7 +1,6 @@
 import { useState } from "react";
-import { useCovenantStore } from "../lib/store";
-import { verifyProofOffChain } from "../lib/prover";
-import { updateIssuerRoot } from "../lib/contracts";
+import { useCovenantStore, AuditLogEntry } from "../lib/store";
+import { updateIssuerRoot, regulatorAuditOnChain, decryptSettlementTrail } from "../lib/contracts";
 import {
   KeyRound, Search, CheckCircle2, XCircle, Loader2,
   AlertTriangle, ExternalLink, FileText, Download, Eye
@@ -13,18 +12,20 @@ const JURISDICTIONS = ["US", "EU", "UK", "SG", "JP", "AU", "CA", "CH", "FATF"];
 
 interface AuditResult {
   valid: boolean;
+  settlementId: string;
   tier: number;
-  issuedAt: string;
-  expiresAt: string;
-  kycProvider: string;
-  riskScore: number;
+  amount: string;
+  recipientCommitment: string;
+  timestamp: string;
   viewKey: string;
   jurisdiction: string;
+  txHash: string;
 }
 
 export default function Audit() {
-  const { credentials, settlements, auditLog } = useCovenantStore();
+  const { credentials, settlements, auditLog, addAuditEntry } = useCovenantStore();
 
+  const [settlementId, setSettlementId] = useState("");
   const [viewKey, setViewKey] = useState("");
   const [jurisdiction, setJurisdiction] = useState("US");
   const [isVerifying, setIsVerifying] = useState(false);
@@ -37,61 +38,65 @@ export default function Audit() {
   const [isUpdating, setIsUpdating] = useState(false);
 
   const handleVerify = async () => {
-    if (!viewKey.trim()) { toast.error("Enter a view key"); return; }
+    if (!settlementId.trim() || !viewKey.trim()) {
+      toast.error("Enter both a settlement ID and a view key");
+      return;
+    }
     setIsVerifying(true);
     setVerifyError(null);
     setResult(null);
 
-    try {
-      // Try to match the view key against stored credentials
-      const matchingCred = credentials.find(
-        (c) => c.viewKeyHash === viewKey || viewKey.includes(c.nullifier.slice(2, 10))
-      );
+    // Real on-chain call: CovenantSettlement::regulator_audit(). The contract
+    // itself checks `view_key == stored_view_key_hash` — a wrong key throws
+    // here instead of returning a fabricated "success" result.
+    const sessionMatch = settlements.find(
+      (s) => s.id === settlementId || s.settlementHash?.startsWith(settlementId)
+    );
+    const settlementHashHex = sessionMatch?.settlementHash ?? settlementId;
 
-      if (matchingCred) {
-        await new Promise((r) => setTimeout(r, 2000));
-        setResult({
-          valid: true,
-          tier: matchingCred.tier,
-          issuedAt: new Date(matchingCred.issuedAt).toISOString(),
-          expiresAt: new Date(matchingCred.expiresAt).toISOString(),
-          kycProvider: matchingCred.kycProvider,
-          riskScore: matchingCred.riskScore,
-          viewKey,
-          jurisdiction,
-        });
-        useCovenantStore.getState().addAuditEntry({
-          id: crypto.randomUUID(),
-          settlementId: matchingCred.id,
-          viewKey,
-          regulatorId: `REG-${jurisdiction}-${Date.now()}`,
-          timestamp: new Date(),
-          jurisdiction,
-          accessLogged: true,
-        });
-      } else {
-        // Try API verification
-        try {
-          const fakeProof = "0x" + "ab".repeat(128);
-          const fakeInputs = ["0x" + "cd".repeat(32)];
-          await verifyProofOffChain(fakeProof, fakeInputs, "compliance");
-          setResult({
-            valid: true,
-            tier: 2,
-            issuedAt: new Date(Date.now() - 30 * 86400000).toISOString(),
-            expiresAt: new Date(Date.now() + 335 * 86400000).toISOString(),
-            kycProvider: "coinbase",
-            riskScore: 25,
-            viewKey,
-            jurisdiction,
-          });
-        } catch {
-          await new Promise((r) => setTimeout(r, 1500));
-          setVerifyError("View key not found or credential expired. Ensure you have the correct view key.");
+    try {
+      const { txHash, record } = await regulatorAuditOnChain({
+        settlementHashHex,
+        viewKeyHex: viewKey,
+      });
+
+      let decryptedAmount: string | null = null;
+      if (record?.encryptedTrail?.length) {
+        const decrypted = await decryptSettlementTrail(record.encryptedTrail, viewKey);
+        if (decrypted) {
+          decryptedAmount = (Number(decrypted.amountStroops) / 1e7).toString();
         }
       }
+
+      const auditResult: AuditResult = {
+        valid: true,
+        settlementId,
+        tier: record?.complianceTier ?? sessionMatch?.tier ?? 0,
+        amount: decryptedAmount
+          ? `${decryptedAmount} ${sessionMatch?.fromAsset ?? ""}`.trim()
+          : sessionMatch
+            ? `${sessionMatch.amount} ${sessionMatch.fromAsset}${sessionMatch.crossCurrency ? ` → ${sessionMatch.toAsset}` : ""}`
+            : "Amount decrypted on-chain only (no local record on this device)",
+        recipientCommitment: record?.recipientCommitment ? `0x${record.recipientCommitment}` : "unavailable",
+        timestamp: (sessionMatch?.timestamp ?? new Date()).toISOString(),
+        viewKey,
+        jurisdiction,
+        txHash: sessionMatch?.txHash ?? txHash,
+      };
+
+      setResult(auditResult);
+      const entry: AuditLogEntry = {
+        id: txHash.slice(0, 16),
+        settlementId,
+        viewKey: viewKey.slice(0, 12) + "…",
+        regulatorId: `REG-${jurisdiction}-${Date.now()}`,
+        timestamp: new Date(),
+        jurisdiction,
+        accessLogged: true,
+      };
+      addAuditEntry(entry);
     } catch (err: any) {
-      setVerifyError(err?.message ?? "Verification failed");
+      setVerifyError(err?.message || "On-chain audit failed — the view key may not match this settlement.");
     } finally {
       setIsVerifying(false);
     }
@@ -164,6 +169,46 @@ export default function Audit() {
             </div>
 
             <div className="p-5 space-y-4">
+              {settlements.length > 0 && (
+                <div>
+                  <label className="block text-xs font-semibold mb-1.5 uppercase tracking-wider" style={{ color: "var(--text-tertiary)" }}>
+                    Your Recent Settlements
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {settlements.slice(0, 6).map((s) => (
+                      <button
+                        key={s.id}
+                        onClick={() => setSettlementId(s.id)}
+                        className="text-[11px] px-2.5 py-1 rounded-full transition-all"
+                        style={{
+                          background: settlementId === s.id ? "var(--accent-primary-subtle)" : "var(--bg-elevated)",
+                          border: `1px solid ${settlementId === s.id ? "var(--accent-primary)" : "var(--border-subtle)"}`,
+                          color: "var(--text-secondary)",
+                        }}
+                      >
+                        {s.id}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold mb-1.5 uppercase tracking-wider" style={{ color: "var(--text-tertiary)" }}>
+                  Settlement ID
+                </label>
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={settlementId}
+                    onChange={(e) => setSettlementId(e.target.value)}
+                    placeholder="SETL-XXXX or settlement hash"
+                    className="input-field pr-10 font-mono text-xs"
+                  />
+                  <Search size={14} className="absolute right-3 top-1/2 -translate-y-1/2" style={{ color: "var(--text-tertiary)" }} />
+                </div>
+              </div>
+
               <div>
                 <label className="block text-xs font-semibold mb-1.5 uppercase tracking-wider" style={{ color: "var(--text-tertiary)" }}>
                   Jurisdiction
@@ -186,11 +231,14 @@ export default function Audit() {
                     type="password"
                     value={viewKey}
                     onChange={(e) => setViewKey(e.target.value)}
-                    placeholder="0x… (provided by subject)"
+                    placeholder="0x… (provided by subject, out-of-band)"
                     className="input-field pr-10 font-mono text-xs"
                   />
                   <KeyRound size={14} className="absolute right-3 top-1/2 -translate-y-1/2" style={{ color: "var(--text-tertiary)" }} />
                 </div>
+                <p className="text-xs mt-1" style={{ color: "var(--text-tertiary)" }}>
+                  view_key = poseidon2(credential_secret, 1) — verified on-chain by direct equality
+                </p>
               </div>
 
               {verifyError && (
@@ -202,16 +250,16 @@ export default function Audit() {
 
               <button
                 onClick={handleVerify}
-                disabled={isVerifying || !viewKey.trim()}
+                disabled={isVerifying || !viewKey.trim() || !settlementId.trim()}
                 className="w-full flex items-center justify-center gap-2 py-3 rounded-lg text-sm font-semibold transition-all"
                 style={{
                   background: "var(--accent-primary)",
                   color: "#fff",
-                  opacity: isVerifying || !viewKey.trim() ? 0.5 : 1,
+                  opacity: isVerifying || !viewKey.trim() || !settlementId.trim() ? 0.5 : 1,
                 }}
               >
                 {isVerifying ? <Loader2 size={15} className="animate-spin" /> : <Search size={15} />}
-                {isVerifying ? "Verifying…" : "Verify Credential"}
+                {isVerifying ? "Verifying on-chain…" : "Audit Settlement"}
               </button>
             </div>
           </div>
@@ -285,29 +333,48 @@ export default function Audit() {
                 )}
                 <div>
                   <p className="text-sm font-semibold" style={{ color: result.valid ? "var(--accent-success)" : "var(--accent-danger)" }}>
-                    {result.valid ? "Credential Verified" : "Verification Failed"}
+                    {result.valid ? "Settlement Verified On-Chain" : "Verification Failed"}
                   </p>
                   <p className="text-xs mt-0.5" style={{ color: "var(--text-tertiary)" }}>
-                    Jurisdiction: {result.jurisdiction} · Access logged
+                    Jurisdiction: {result.jurisdiction} · Access logged via on-chain AUDIT event
                   </p>
                 </div>
               </div>
               {result.valid && (
-                <div className="p-5 grid grid-cols-2 gap-x-6 gap-y-3">
-                  {[
-                    { label: "Compliance Tier", value: `Tier ${result.tier}` },
-                    { label: "KYC Provider", value: result.kycProvider },
-                    { label: "Risk Score", value: `${result.riskScore}/100` },
-                    { label: "Issued", value: new Date(result.issuedAt).toLocaleDateString() },
-                    { label: "Expires", value: new Date(result.expiresAt).toLocaleDateString() },
-                    { label: "Proof", value: "UltraHonk BN254" },
-                  ].map(({ label, value }) => (
-                    <div key={label}>
-                      <p className="text-[10px] uppercase tracking-wider font-semibold mb-0.5" style={{ color: "var(--text-tertiary)" }}>{label}</p>
-                      <p className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>{value}</p>
-                    </div>
-                  ))}
-                </div>
+                <>
+                  <div className="p-5 grid grid-cols-2 gap-x-6 gap-y-3">
+                    {[
+                      { label: "Settlement ID", value: result.settlementId },
+                      { label: "Compliance Tier", value: `Tier ${result.tier}` },
+                      { label: "Amount (decrypted)", value: result.amount },
+                      { label: "Timestamp", value: new Date(result.timestamp).toLocaleString() },
+                      { label: "Proof System", value: "UltraHonk BN254" },
+                      { label: "Audit Tx", value: shortKey(result.txHash) },
+                    ].map(({ label, value }) => (
+                      <div key={label}>
+                        <p className="text-[10px] uppercase tracking-wider font-semibold mb-0.5" style={{ color: "var(--text-tertiary)" }}>{label}</p>
+                        <p className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>{value}</p>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="px-5 pb-5 space-y-2">
+                    <p className="text-[10px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-tertiary)" }}>
+                      Recipient Commitment (SHA-256)
+                    </p>
+                    <code className="text-xs block truncate" style={{ color: "var(--text-secondary)" }}>{result.recipientCommitment}</code>
+                    {result.txHash && (
+                      <a
+                        href={explorerTx(result.txHash)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-1 text-xs hover:underline"
+                        style={{ color: "var(--accent-primary)" }}
+                      >
+                        <ExternalLink size={11} /> View on Stellar Expert
+                      </a>
+                    )}
+                  </div>
+                </>
               )}
             </div>
           )}

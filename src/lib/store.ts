@@ -100,6 +100,12 @@ interface CovenantState {
   totalProofsGenerated: number;
   totalProofBytes: number;
 
+  // Shielded (private) balance is a ZK circuit witness — never stored on-chain
+  // in plaintext by design. This tracks the sum of amounts this browser session
+  // has actually shielded via Treasury "Make Private", so the dashboard shows a
+  // real running total instead of a fabricated formula.
+  shieldedBalance: number;
+
   setWalletConnected: (v: boolean) => void;
   refresh: () => Promise<void>;
   addCredential: (c: CredentialRecord) => void;
@@ -108,6 +114,7 @@ interface CovenantState {
   addAuditEntry: (a: AuditLogEntry) => void;
   addASPDeposit: (d: ASPDeposit) => void;
   addASPWithdrawal: (w: ASPWithdrawal) => void;
+  addShieldedAmount: (amount: number) => void;
 }
 
 export const useCovenantStore = create<CovenantState>((set, get) => ({
@@ -126,8 +133,12 @@ export const useCovenantStore = create<CovenantState>((set, get) => ({
   aspWithdrawals: [],
   totalProofsGenerated: 0,
   totalProofBytes: 0,
+  shieldedBalance: 0,
 
   setWalletConnected: (v) => set({ walletConnected: v }),
+
+  addShieldedAmount: (amount) =>
+    set((s) => ({ shieldedBalance: s.shieldedBalance + amount })),
 
   refresh: async () => {
     set({ loading: true, error: null });

@@ -24,17 +24,23 @@ function extractBearer(req: Request): string | null {
   return null;
 }
 
-/** Require any valid API key. Rejects with 401 if missing/wrong. */
+/** Require any valid API key. Rejects with 401/503 if missing/wrong.
+ *  Fails closed in production; in development an unset key allows same-origin
+ *  demo traffic through (the frontend itself has no key to send) but this must
+ *  never be the behavior once NODE_ENV=production is set for a real deployment. */
 export function requireApiKey(req: Request, res: Response, next: NextFunction): void {
   const apiKey = process.env.API_KEY;
   if (!apiKey) {
-    // API_KEY not configured — development/test mode, allow through but log.
-    // In production this env var MUST be set; the caller should set it.
+    if (process.env.NODE_ENV === "production") {
+      res.status(503).json({ error: "API access unavailable — API_KEY not configured" });
+      return;
+    }
     next();
     return;
   }
   const provided = extractBearer(req);
   if (!provided || provided !== apiKey) {
+    auditLog("api_auth_failure", { ip: req.ip, path: req.path });
     res.status(401).json({ error: "Unauthorized — valid API key required (Authorization: Bearer <key>)" });
     return;
   }

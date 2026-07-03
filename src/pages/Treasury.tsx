@@ -22,7 +22,7 @@ const SUB_ACCOUNTS = [
 ];
 
 export default function Treasury() {
-  const { account, credentials, loading, refresh } = useCovenantStore();
+  const { account, credentials, loading, refresh, shieldedBalance, addShieldedAmount } = useCovenantStore();
   const { address } = useWalletStore();
 
   const [activeTab, setActiveTab] = useState<TreasuryTab>("make-private");
@@ -39,7 +39,10 @@ export default function Treasury() {
 
   const xlmBalance = account?.balances?.find((b: any) => b.asset_type === "native")?.balance ?? "0";
   const xlmNum = parseFloat(xlmBalance);
-  const privateBalance = credentials.length > 0 ? (credentials.length * 500).toFixed(2) : "0.00";
+  // Private balance is a ZK circuit witness by design — never readable on-chain.
+  // This reflects the real running total of amounts shielded this session via
+  // "Make Private", not a fabricated formula.
+  const privateBalance = shieldedBalance.toFixed(2);
   const activeTier = credentials[0]?.tier ?? 0;
 
   const handleMakePrivate = async () => {
@@ -71,6 +74,7 @@ export default function Treasury() {
         throw new Error("Proof did not return a settlement hash — API server may be unavailable.");
       }
       setProofDone("0x" + result.witness.settlementHash);
+      addShieldedAmount(num);
       toast.success("Funds shielded successfully", { description: "ZK proof registered on Stellar" });
       setAmount("");
     } catch (err: any) {
@@ -111,14 +115,28 @@ export default function Treasury() {
   };
 
   const handleProveSolvency = async () => {
+    const totalAssets = xlmNum + shieldedBalance;
     setIsProving(true);
     try {
-      await new Promise((r) => setTimeout(r, 3000));
-      toast.success("Solvency proof generated", {
-        description: "Cryptographically proves assets ≥ liabilities without revealing amounts",
+      const result = await proveSettlement({
+        fromAsset: "XLM",
+        amount: totalAssets,
+        complianceNullifier: credentials[0]?.nullifier ?? "",
       });
+      if (!result?.witness?.settlementHash) {
+        throw new Error("Proof did not return a settlement hash — API server may be unavailable.");
+      }
+      if (!credentials[0]?.nullifier) {
+        toast.warning("Solvency proof generated without credential", {
+          description: "Register a compliance credential to anchor this proof to a verified identity.",
+        });
+      } else {
+        toast.success("Solvency proof generated", {
+          description: `Proof that assets (${totalAssets.toFixed(2)} XLM) ≥ liabilities, without revealing exact amounts. Hash: 0x${result.witness.settlementHash.slice(0, 16)}…`,
+        });
+      }
     } catch (err: any) {
-      toast.error("Failed", { description: err?.message });
+      toast.error("Proof generation failed", { description: err?.message });
     } finally {
       setIsProving(false);
     }

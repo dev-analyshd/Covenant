@@ -109,6 +109,54 @@ export async function fetchOperations(publicKey: string, limit = 30) {
   return ops.records;
 }
 
+// ── Live Stellar DEX path-finding ───────────────────────────────────────────
+// Queries Horizon's real strict-send path-finding endpoint — no hardcoded or
+// simulated exchange rates. Covenant's demo assets (USDC/EURC/PYUSD) are
+// self-issued testnet tokens with no real counterparty liquidity, so this
+// will honestly return "no path" for most pairs rather than fabricating a
+// number. That is the correct behavior: an illiquid market has no rate.
+export interface DexPathQuote {
+  destinationAmount: string;
+  sourceAmount: string;
+  path: string[]; // asset codes, e.g. ["USDC", "XLM", "EURC"]
+  rate: number;
+}
+
+function assetFor(code: string, issuer: string) {
+  return code === "XLM" ? Asset.native() : new Asset(code, issuer);
+}
+
+export async function fetchDexPathQuote(
+  sourceCode: string,
+  destCode: string,
+  sourceAmount: string,
+  issuer: string
+): Promise<DexPathQuote | null> {
+  if (!sourceAmount || parseFloat(sourceAmount) <= 0) return null;
+  try {
+    const sourceAsset = assetFor(sourceCode, issuer);
+    const destAsset = assetFor(destCode, issuer);
+    const paths = await server
+      .strictSendPaths(sourceAsset, sourceAmount, [destAsset])
+      .call();
+    const best = paths.records?.[0];
+    if (!best) return null;
+    const path = [
+      sourceCode,
+      ...(best.path ?? []).map((p: any) => p.asset_type === "native" ? "XLM" : p.asset_code),
+      destCode,
+    ];
+    return {
+      destinationAmount: best.destination_amount,
+      sourceAmount: best.source_amount,
+      path,
+      rate: parseFloat(best.destination_amount) / parseFloat(best.source_amount),
+    };
+  } catch {
+    return null; // No path found on-chain — never fabricate a synthetic rate
+  }
+}
+
 export async function buildPaymentTx(
   fromSecret: string,
   toPublic: string,

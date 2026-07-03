@@ -141,7 +141,10 @@ export default function ASPPanel() {
   // Audit data
   const [auditData, setAuditData] = useState<any>(null);
 
-  const bestNullifier = credentials.length > 0 ? credentials[0].nullifier : randHex(32);
+  // A deposit's nullifier must come from a real ZK credential — fabricating a
+  // random one would let anyone flood the anonymity set without a compliance
+  // proof. handleDeposit checks credentials.length before calling this.
+  const bestNullifier = credentials.length > 0 ? credentials[0].nullifier : null;
 
   // Load VASPs on mount
   useEffect(() => {
@@ -174,15 +177,21 @@ export default function ASPPanel() {
 
   const handleDeposit = useCallback(async () => {
     if (!depositForm.usdAmount) { setError("Enter amount"); return; }
+    if (!bestNullifier) {
+      setError("A ZK compliance credential is required to deposit into the privacy set. Issue one in the Credentials tab first.");
+      return;
+    }
     setError(""); setSuccess(""); setLoading(true);
     try {
       const result = await apiPost("/asp/deposit", {
         asset: depositForm.asset,
         usdAmount: parseFloat(depositForm.usdAmount),
         nullifier: bestNullifier,
-        complianceTier: credentials.length > 0 ? credentials[0].tier : 3,
+        complianceTier: credentials[0].tier,
         vasp: depositForm.vasp,
-        proofHash: randHex(32).slice(2),
+        // Derived from the credential's own real proof bytes, not fabricated —
+        // ties this deposit's proof hash to the actual on-chain credential.
+        proofHash: credentials[0].proofBytes.slice(0, 64),
       });
 
       const deposit: ASPDeposit = {
@@ -250,6 +259,10 @@ export default function ASPPanel() {
       setError("Fill in amount, originator name, and beneficiary name");
       return;
     }
+    if (!trForm.originatorAccount || !trForm.beneficiaryAccount) {
+      setError("Originator and beneficiary account numbers are required for the IVMS101 Travel Rule message — these cannot be fabricated.");
+      return;
+    }
     setError(""); setSuccess(""); setLoading(true); setTrExchange(null);
     try {
       const result = await apiPost("/vasp/tr/initiate", {
@@ -257,10 +270,10 @@ export default function ASPPanel() {
         asset: trForm.asset,
         amount: parseFloat(trForm.amount),
         originatorName: trForm.originatorName,
-        originatorAccount: trForm.originatorAccount || `GBYD...${Math.random().toString(36).slice(2,6).toUpperCase()}`,
+        originatorAccount: trForm.originatorAccount,
         originatorCountry: trForm.originatorCountry,
         beneficiaryName: trForm.beneficiaryName,
-        beneficiaryAccount: trForm.beneficiaryAccount || `GB29NWBK...${Math.random().toString(36).slice(2,8).toUpperCase()}`,
+        beneficiaryAccount: trForm.beneficiaryAccount,
         beneficiaryCountry: trForm.beneficiaryCountry,
       });
       setTrExchange(result);
@@ -544,8 +557,8 @@ export default function ASPPanel() {
                 </div>
               </div>
               <div>
-                <label className="block text-xs mb-1" style={{ color: "var(--color-text-dim)" }}>Account / Address (optional)</label>
-                <input className="input-field text-xs font-mono" placeholder="GBYD… (auto-generated if blank)"
+                <label className="block text-xs mb-1" style={{ color: "var(--color-text-dim)" }}>Account / Address (required)</label>
+                <input className="input-field text-xs font-mono" placeholder="GBYD… (real Stellar address)"
                   value={trForm.originatorAccount} onChange={e => setTrForm(f => ({ ...f, originatorAccount: e.target.value }))} />
               </div>
             </div>
@@ -571,8 +584,8 @@ export default function ASPPanel() {
                 </div>
               </div>
               <div>
-                <label className="block text-xs mb-1" style={{ color: "var(--color-text-dim)" }}>Account / IBAN (optional)</label>
-                <input className="input-field text-xs font-mono" placeholder="GB29NWBK… (auto-generated if blank)"
+                <label className="block text-xs mb-1" style={{ color: "var(--color-text-dim)" }}>Account / IBAN (required)</label>
+                <input className="input-field text-xs font-mono" placeholder="GB29NWBK… (real account/IBAN)"
                   value={trForm.beneficiaryAccount} onChange={e => setTrForm(f => ({ ...f, beneficiaryAccount: e.target.value }))} />
               </div>
             </div>

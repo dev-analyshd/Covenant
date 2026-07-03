@@ -1,29 +1,17 @@
-import { useState } from "react";
-import { ArrowLeftRight, ArrowRight, ChevronDown, AlertTriangle, Loader2, CheckCircle2 } from "lucide-react";
+import { useState, useEffect, useRef } from "react";
+import { ArrowLeftRight, ArrowRight, AlertTriangle, Loader2, CheckCircle2 } from "lucide-react";
 import { proveSettlement } from "../lib/prover";
 import { useCovenantStore } from "../lib/store";
+import { fetchDexPathQuote, DexPathQuote } from "../lib/stellar";
+import { DEMO_PUBLIC } from "../lib/contracts";
 import { toast } from "sonner";
 
 type Asset = "XLM" | "USDC" | "EURC" | "PYUSD";
 
-interface ExchangeRate {
-  from: Asset;
-  to: Asset;
-  rate: number;
-  path: Asset[];
-  slippage: number;
-  fee: string;
-}
-
-const MOCK_RATES: Record<string, ExchangeRate> = {
-  "USDC-EURC":  { from: "USDC",  to: "EURC",  rate: 0.924, path: ["USDC", "XLM", "EURC"],  slippage: 0.12, fee: "0.003 XLM" },
-  "EURC-USDC":  { from: "EURC",  to: "USDC",  rate: 1.082, path: ["EURC", "XLM", "USDC"],  slippage: 0.12, fee: "0.003 XLM" },
-  "XLM-USDC":   { from: "XLM",   to: "USDC",  rate: 0.12,  path: ["XLM", "USDC"],           slippage: 0.08, fee: "0.001 XLM" },
-  "XLM-EURC":   { from: "XLM",   to: "EURC",  rate: 0.11,  path: ["XLM", "EURC"],           slippage: 0.10, fee: "0.002 XLM" },
-  "USDC-PYUSD": { from: "USDC",  to: "PYUSD", rate: 1.001, path: ["USDC", "PYUSD"],         slippage: 0.05, fee: "0.001 XLM" },
-};
-
 const ASSETS: Asset[] = ["XLM", "USDC", "EURC", "PYUSD"];
+const COMMON_PAIRS: [Asset, Asset][] = [
+  ["USDC", "EURC"], ["EURC", "USDC"], ["XLM", "USDC"], ["XLM", "EURC"], ["USDC", "PYUSD"],
+];
 
 function AssetIcon({ asset }: { asset: Asset }) {
   const colors: Record<Asset, string> = {
@@ -49,17 +37,42 @@ export default function Bridge() {
   const [sendAmount, setSendAmount] = useState("");
   const [isSwapping, setIsSwapping] = useState(false);
   const [done, setDone] = useState(false);
+  const [quote, setQuote] = useState<DexPathQuote | null>(null);
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [quoteChecked, setQuoteChecked] = useState(false);
+  const reqId = useRef(0);
 
-  const rateKey = `${sendAsset}-${receiveAsset}`;
-  const rate = MOCK_RATES[rateKey];
-  const receiveAmount = rate && sendAmount ? (parseFloat(sendAmount) * rate.rate).toFixed(6) : "—";
-  const exceedsSlippage = rate && rate.slippage > 0.5;
+  // Live Stellar DEX path query — replaces any hardcoded/simulated rate table.
+  // Covenant's own testnet assets are self-issued with no outside liquidity,
+  // so most pairs will honestly come back with "no path found" rather than a
+  // fabricated number.
+  useEffect(() => {
+    setQuoteChecked(false);
+    if (!sendAmount || parseFloat(sendAmount) <= 0 || sendAsset === receiveAsset) {
+      setQuote(null);
+      return;
+    }
+    const id = ++reqId.current;
+    setQuoteLoading(true);
+    const t = setTimeout(async () => {
+      const q = await fetchDexPathQuote(sendAsset, receiveAsset, sendAmount, DEMO_PUBLIC);
+      if (reqId.current === id) {
+        setQuote(q);
+        setQuoteLoading(false);
+        setQuoteChecked(true);
+      }
+    }, 400);
+    return () => clearTimeout(t);
+  }, [sendAsset, receiveAsset, sendAmount]);
+
+  const receiveAmount = quote ? parseFloat(quote.destinationAmount).toFixed(6) : "—";
   const activeTier = credentials[0]?.tier ?? 0;
 
   const handleSwapAssets = () => {
     setSendAsset(receiveAsset);
     setReceiveAsset(sendAsset);
     setSendAmount("");
+    setQuote(null);
   };
 
   const handleBridge = async () => {
@@ -193,12 +206,18 @@ export default function Bridge() {
                   </div>
 
                   {/* Rate info */}
-                  {rate && (
+                  {quoteLoading && (
+                    <div className="flex items-center gap-2 p-3 rounded-lg text-xs" style={{ background: "var(--bg-elevated)", color: "var(--text-tertiary)" }}>
+                      <Loader2 size={13} className="animate-spin" />
+                      Querying Stellar DEX for a live path…
+                    </div>
+                  )}
+
+                  {!quoteLoading && quote && (
                     <div className="space-y-1.5 py-1">
                       {[
-                        { label: "Exchange Rate", value: `1 ${sendAsset} = ${rate.rate} ${receiveAsset}` },
-                        { label: "Network Fee", value: rate.fee },
-                        { label: "Slippage", value: `${rate.slippage}%` },
+                        { label: "Exchange Rate", value: `1 ${sendAsset} = ${quote.rate.toFixed(6)} ${receiveAsset}` },
+                        { label: "Source", value: "Live Horizon strict-send path" },
                       ].map(({ label, value }) => (
                         <div key={label} className="flex justify-between text-xs">
                           <span style={{ color: "var(--text-tertiary)" }}>{label}</span>
@@ -208,21 +227,21 @@ export default function Bridge() {
                     </div>
                   )}
 
-                  {!rate && sendAmount && (
+                  {!quoteLoading && !quote && quoteChecked && sendAmount && (
                     <div className="flex items-center gap-2 p-3 rounded-lg text-xs" style={{ background: "var(--accent-warning-subtle)", color: "var(--accent-warning)" }}>
                       <AlertTriangle size={13} />
-                      No direct path available. Try a different pair.
+                      No live DEX path found for this pair on testnet — there is no real order-book liquidity between these assets right now.
                     </div>
                   )}
 
                   <button
                     onClick={handleBridge}
-                    disabled={isSwapping || !sendAmount || !rate || activeTier === 0}
+                    disabled={isSwapping || !sendAmount || !quote || activeTier === 0}
                     className="w-full flex items-center justify-center gap-2 py-3 rounded-lg text-sm font-semibold transition-all"
                     style={{
                       background: "var(--accent-primary)",
                       color: "#fff",
-                      opacity: isSwapping || !sendAmount || !rate || activeTier === 0 ? 0.5 : 1,
+                      opacity: isSwapping || !sendAmount || !quote || activeTier === 0 ? 0.5 : 1,
                     }}
                   >
                     {isSwapping ? <Loader2 size={15} className="animate-spin" /> : <ArrowLeftRight size={15} />}
@@ -237,54 +256,56 @@ export default function Bridge() {
         {/* Right: Path visualization + history */}
         <div className="lg:col-span-3 space-y-4">
           {/* Route visualization */}
-          {rate && (
+          {quote && (
             <div
               className="p-5 rounded-xl"
               style={{ background: "var(--bg-surface)", border: "1px solid var(--border-default)" }}
             >
               <h3 className="text-sm font-semibold mb-4" style={{ color: "var(--text-primary)" }}>Settlement Path</h3>
               <div className="flex items-center gap-2 flex-wrap">
-                {rate.path.map((asset, i) => (
+                {quote.path.map((asset, i) => (
                   <div key={i} className="flex items-center gap-2">
                     <div className="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold"
                       style={{ background: "var(--bg-elevated)", color: "var(--text-primary)", border: "1px solid var(--border-default)" }}>
                       <AssetIcon asset={asset as Asset} />
                       {asset}
                     </div>
-                    {i < rate.path.length - 1 && (
+                    {i < quote.path.length - 1 && (
                       <ArrowRight size={14} style={{ color: "var(--text-tertiary)" }} />
                     )}
                   </div>
                 ))}
               </div>
               <p className="text-xs mt-3" style={{ color: "var(--text-tertiary)" }}>
-                Routed via Stellar DEX path payments with ZK compliance verification at each hop.
+                Live path returned by Horizon's strict-send path-finding — routed via Stellar DEX with ZK compliance verification at each hop.
               </p>
             </div>
           )}
 
-          {/* Supported pairs */}
+          {/* Common pairs */}
           <div
             className="p-5 rounded-xl"
             style={{ background: "var(--bg-surface)", border: "1px solid var(--border-default)" }}
           >
-            <h3 className="text-sm font-semibold mb-4" style={{ color: "var(--text-primary)" }}>Supported Pairs</h3>
+            <h3 className="text-sm font-semibold mb-4" style={{ color: "var(--text-primary)" }}>Common Pairs</h3>
+            <p className="text-xs mb-3" style={{ color: "var(--text-tertiary)" }}>
+              Selecting a pair queries the live Stellar DEX order book — no rate is shown until a real path is found.
+            </p>
             <div className="grid grid-cols-2 gap-2">
-              {Object.values(MOCK_RATES).map((r) => (
+              {COMMON_PAIRS.map(([from, to]) => (
                 <button
-                  key={`${r.from}-${r.to}`}
-                  onClick={() => { setSendAsset(r.from); setReceiveAsset(r.to); }}
+                  key={`${from}-${to}`}
+                  onClick={() => { setSendAsset(from); setReceiveAsset(to); }}
                   className="flex items-center gap-2 p-2.5 rounded-lg text-xs transition-all"
                   style={{
-                    background: sendAsset === r.from && receiveAsset === r.to ? "var(--accent-primary-subtle)" : "var(--bg-elevated)",
-                    border: `1px solid ${sendAsset === r.from && receiveAsset === r.to ? "var(--accent-primary)" : "var(--border-subtle)"}`,
+                    background: sendAsset === from && receiveAsset === to ? "var(--accent-primary-subtle)" : "var(--bg-elevated)",
+                    border: `1px solid ${sendAsset === from && receiveAsset === to ? "var(--accent-primary)" : "var(--border-subtle)"}`,
                     color: "var(--text-secondary)",
                   }}
                 >
-                  <span className="font-medium" style={{ color: "var(--text-primary)" }}>{r.from}</span>
+                  <span className="font-medium" style={{ color: "var(--text-primary)" }}>{from}</span>
                   <ArrowRight size={10} style={{ color: "var(--text-tertiary)" }} />
-                  <span className="font-medium" style={{ color: "var(--text-primary)" }}>{r.to}</span>
-                  <span className="ml-auto" style={{ color: "var(--text-tertiary)" }}>×{r.rate}</span>
+                  <span className="font-medium" style={{ color: "var(--text-primary)" }}>{to}</span>
                 </button>
               ))}
             </div>
