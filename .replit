@@ -3,6 +3,8 @@ modules = ["rust-stable", "nodejs-22"]
 [deployment]
 router = "application"
 deploymentTarget = "autoscale"
+run = ["bash", "-c", "NODE_ENV=production PORT=5000 node --enable-source-maps /home/runner/workspace/artifacts/api-server/dist/index.mjs"]
+build = ["bash", "-c", "pnpm install && cd artifacts/api-server && pnpm install && pnpm run build && cd ../.. && PORT=5000 BASE_PATH=/ pnpm run build"]
 
 [deployment.postBuild]
 args = ["pnpm", "store", "prune"]

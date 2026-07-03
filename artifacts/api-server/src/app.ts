@@ -3,8 +3,12 @@ import cors from "cors";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import pinoHttp from "pino-http";
+import path from "path";
+import { fileURLToPath } from "url";
 import router from "./routes";
 import { logger } from "./lib/logger";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const app: Express = express();
 
@@ -105,5 +109,16 @@ app.use("/api/asp/audit", sensitiveRateLimit);
 app.use("/api", generalRateLimit);
 
 app.use("/api", router);
+
+// ── Static frontend (production only) ────────────────────────────────────────
+// In production the Vite build output lands at dist/public (repo root).
+// The API server is the only process, so it serves both the API and the SPA.
+if (process.env.NODE_ENV === "production") {
+  const staticDir = path.resolve(__dirname, "../../dist/public");
+  app.use(express.static(staticDir));
+  app.get("*", (_req, res) => {
+    res.sendFile(path.join(staticDir, "index.html"));
+  });
+}
 
 export default app;
