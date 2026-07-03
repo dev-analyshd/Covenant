@@ -1,0 +1,50 @@
+2026-07-03T07:18:26.842561771Z #22 exporting cache to registry
+2026-07-03T07:18:26.842567361Z #22 preparing build cache for export
+2026-07-03T07:18:54.702111885Z #22 sending cache export
+2026-07-03T07:19:00.652903125Z #22 sending cache export 6.0s done
+2026-07-03T07:19:00.652938386Z #22 DONE 35.9s
+2026-07-03T07:19:00.690879673Z ------
+2026-07-03T07:19:00.690898583Z  > importing cache manifest
+2026-07-03T07:19:00.690903903Z ------
+2026-07-03T07:19:04.486136885Z ==> Deploying...
+2026-07-03T07:19:04.615773892Z ==> Setting WEB_CONCURRENCY=1 by default, based on available CPUs in the instance
+2026-07-03T07:19:11.173030969Z /app/artifacts/api-server/node_modules/.pnpm/path-to-regexp@8.4.2/node_modules/path-to-regexp/src/index.ts:218
+2026-07-03T07:19:11.17308558Z           throw new PathError(`Missing parameter name at index ${index}`, str);
+2026-07-03T07:19:11.17309141Z                 ^
+2026-07-03T07:19:11.173095Z 
+2026-07-03T07:19:11.17309861Z PathError [TypeError]: Missing parameter name at index 1: *; visit https://git.new/pathToRegexpError for info
+2026-07-03T07:19:11.173103161Z     at consumeUntil (/app/artifacts/api-server/node_modules/.pnpm/path-to-regexp@8.4.2/node_modules/path-to-regexp/src/index.ts:218:17)
+2026-07-03T07:19:11.17310879Z     at parse (/app/artifacts/api-server/node_modules/.pnpm/path-to-regexp@8.4.2/node_modules/path-to-regexp/src/index.ts:262:24)
+2026-07-03T07:19:11.173112591Z     at process (/app/artifacts/api-server/node_modules/.pnpm/path-to-regexp@8.4.2/node_modules/path-to-regexp/src/index.ts:466:52)
+2026-07-03T07:19:11.173116131Z     at pathToRegexp (/app/artifacts/api-server/node_modules/.pnpm/path-to-regexp@8.4.2/node_modules/path-to-regexp/src/index.ts:478:3)
+2026-07-03T07:19:11.173123971Z     at Object.match (/app/artifacts/api-server/node_modules/.pnpm/path-to-regexp@8.4.2/node_modules/path-to-regexp/src/index.ts:416:28)
+2026-07-03T07:19:11.173128551Z     at matcher (/app/artifacts/api-server/node_modules/.pnpm/router@2.2.0/node_modules/router/lib/layer.js:86:23)
+2026-07-03T07:19:11.173132151Z     at new Layer (/app/artifacts/api-server/node_modules/.pnpm/router@2.2.0/node_modules/router/lib/layer.js:93:62)
+2026-07-03T07:19:11.173134571Z     at Function.route (/app/artifacts/api-server/node_modules/.pnpm/router@2.2.0/node_modules/router/index.js:428:17)
+2026-07-03T07:19:11.173136931Z     at Function.route (/app/artifacts/api-server/node_modules/.pnpm/express@5.2.1/node_modules/express/lib/application.js:257:22)
+2026-07-03T07:19:11.173139371Z     at Function.app2.<computed> (/app/artifacts/api-server/node_modules/.pnpm/express@5.2.1/node_modules/express/lib/application.js:478:22) {
+2026-07-03T07:19:11.173141761Z   originalPath: '*'
+2026-07-03T07:19:11.173144261Z }
+2026-07-03T07:19:11.173146571Z 
+2026-07-03T07:19:11.173149042Z Node.js v22.23.1
+2026-07-03T07:19:12.794167667Z ==> Exited with status 1
+2026-07-03T07:19:12.79737594Z ==> Common ways to troubleshoot your deploy: https://render.com/docs/troubleshooting-deploys
+2026-07-03T07:19:15.67921587Z /app/artifacts/api-server/node_modules/.pnpm/path-to-regexp@8.4.2/node_modules/path-to-regexp/src/index.ts:218
+2026-07-03T07:19:15.679258861Z           throw new PathError(`Missing parameter name at index ${index}`, str);
+2026-07-03T07:19:15.679264211Z                 ^
+2026-07-03T07:19:15.679267911Z 
+2026-07-03T07:19:15.679271941Z PathError [TypeError]: Missing parameter name at index 1: *; visit https://git.new/pathToRegexpError for info
+2026-07-03T07:19:15.679276572Z     at consumeUntil (/app/artifacts/api-server/node_modules/.pnpm/path-to-regexp@8.4.2/node_modules/path-to-regexp/src/index.ts:218:17)
+2026-07-03T07:19:15.679282052Z     at parse (/app/artifacts/api-server/node_modules/.pnpm/path-to-regexp@8.4.2/node_modules/path-to-regexp/src/index.ts:262:24)
+2026-07-03T07:19:15.679286232Z     at process (/app/artifacts/api-server/node_modules/.pnpm/path-to-regexp@8.4.2/node_modules/path-to-regexp/src/index.ts:466:52)
+2026-07-03T07:19:15.679289912Z     at pathToRegexp (/app/artifacts/api-server/node_modules/.pnpm/path-to-regexp@8.4.2/node_modules/path-to-regexp/src/index.ts:478:3)
+2026-07-03T07:19:15.679293652Z     at Object.match (/app/artifacts/api-server/node_modules/.pnpm/path-to-regexp@8.4.2/node_modules/path-to-regexp/src/index.ts:416:28)
+2026-07-03T07:19:15.679297462Z     at matcher (/app/artifacts/api-server/node_modules/.pnpm/router@2.2.0/node_modules/router/lib/layer.js:86:23)
+2026-07-03T07:19:15.679301262Z     at new Layer (/app/artifacts/api-server/node_modules/.pnpm/router@2.2.0/node_modules/router/lib/layer.js:93:62)
+2026-07-03T07:19:15.679305172Z     at Function.route (/app/artifacts/api-server/node_modules/.pnpm/router@2.2.0/node_modules/router/index.js:428:17)
+2026-07-03T07:19:15.679309492Z     at Function.route (/app/artifacts/api-server/node_modules/.pnpm/express@5.2.1/node_modules/express/lib/application.js:257:22)
+2026-07-03T07:19:15.679313502Z     at Function.app2.<computed> (/app/artifacts/api-server/node_modules/.pnpm/express@5.2.1/node_modules/express/lib/application.js:478:22) {
+2026-07-03T07:19:15.679315982Z   originalPath: '*'
+2026-07-03T07:19:15.679318482Z }
+2026-07-03T07:19:15.679320773Z 
+2026-07-03T07:19:15.679323193Z Node.js v22.23.1
