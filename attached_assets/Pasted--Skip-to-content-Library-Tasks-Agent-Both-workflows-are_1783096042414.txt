@@ -1,0 +1,108 @@
+"Skip to content
+Library
+Tasks
+Agent
+Both workflows are up and the dashboard is live. Let me run the required code review and check for follow-up tasks.
+
+The API Server workflow runs the pre-built dist directly — if it's rebuilt from source that won't be reflected. Let me fix the workflow to auto-build first, then handle follow-up tasks.
+
+Summarizing task completion
+Both workflows are up and running:
+
+Frontend — Vite dev server on port 5000, dashboard loading with live Stellar testnet data
+API Server — now auto-builds from source before starting, so it stays in sync with any code changes
+Two follow-up tasks were proposed for your review: securing the demo private key (currently plain text in .replit) and adding a one-command setup script for clean environments.
+
+Fix this as well it has to work end to end
+
+13 minutes ago Debugging simulation errors The error is a Soroban simulation failure during credential registration — the contract is rejecting the proof/public inputs. Let me trace the full end-to-end flow.
+
+I need to understand the full verification flow to pinpoint the failure. Let me read the critical sections in parallel.
+
+The unwrap() on line 211 panics if the VK storage TTL has expired — archived entries return None in Soroban, causing WasmVm trap. There's a permissionless bump_storage function, but if entries are archived they must be restored first. Let me check the contract state and find all available functions:
+
+The update-vk.mjs script calls update_vk which doesn't exist in the contract source. The deployed contract may be an older version that did have it. Let me directly probe the contract state and run a full simulation test to find the root cause.
+
+Critical finding: the deploy script used bytesN32(VK_HEX) — a 32-byte SHA-256 hash — but the contract expects BytesN<128>. The VK was initialized wrong, or the deployed contract is an older version. Let me run a proper diagnostic against the live testnet:
+
+Now I have the contract IDs. Let me write a comprehensive diagnostic to understand the exact failure and then write a fix:
+
+The key finding: MismatchingParameterLen — the deployed WASM's register_credential signature doesn't match what we're calling. Let me examine what the frontend sends vs what the deployed contract actually expects:
+
+The contract is alive with G2_GEN as VK. The diagnostic agent sent 2 args but the frontend sends 3 (caller + proof + public_inputs). I need to test with the proper 3-arg call and inspect the exact verification failure. Let me check encoding and run a proper test:
+
+The deployed WASM has MismatchingParameterLen — the deployed contract has a different function signature than the current source. Let me decode what the deployed contract actually expects by fetching and parsing its WASM spec:
+
+Let me grep the WASM binary for function name strings to see what signatures the deployed contract actually exports:
+
+The WASM strings reveal the critical difference — the deployed contract has a completely different interface:
+
+No caller argument (just proof + public_inputs) SHA-256-based public inputs, not Poseidon2: [0] nullifier: SHA-256(credential_secret || "nullifier") [1] commitment: SHA-256(credential_secret || tier || risk_score) [2] issuer_commitment: SHA-256(issuer_id || credential_secret) [3] view_key_hash: poseidon2(credential_secret || regulator_pk) The deployed WASM is an older version. The current source code (with BN254 pairing, caller arg, Poseidon2 public inputs) was never deployed. We need to redeploy. Let me check if we have the signing key:
+
+You've .
+
+44 minutes ago
+Now I have the full picture. Three things need fixing:
+
+Rust 1.88 is too old — soroban-sdk 26 needs 1.91+; need to upgrade and add wasm32 target
+Deploy script has wrong argument orders and wrong VK sizes for all 4 initialize calls
+The deployed contracts are an older version that doesn't match the current source
+Let me fix all of this in sequence.
+
+Let me directly test the deployed contract to diagnose the exact failure before deciding on the approach.
+
+Both 2-arg and 3-arg calls fail with MismatchingParameterLen — the deployed contract has a completely different interface. I need to rebuild and redeploy. Let me get the wasm32 target via rustup.
+
+rustup is installed. Let me set up the toolchain with wasm32 target while simultaneously fixing the deploy script.
+
+Rust 1.85.0 with wasm32 target is ready. Now let me fix the deploy script (4 broken initialize calls) and build the contracts in parallel.
+
+The system cargo from nix is being used, not rustup's. Let me fix both - force the rustup cargo and fix the remaining deploy script bugs.
+
+The error is clear: soroban-sdk 26 needs wasm32v1-none target (NOT wasm32-unknown-unknown) on Rust 1.84+. The existing 1.85 toolchain will work — just need the right target.
+
+Rust 1.88.0 + wasm32v1-none is ready. Now let me build the contracts.
+
+floor_char_boundary needs Rust 1.91+ (soroban-sdk's actual minimum). Let me install it.
+
+Building contracts
+Debugging compilation errors
+Identifying missing host functions
+Checking crypto API
+Exploring crypto API
+Searching BN254 API
+Checking registry and API
+Checking BN254 methods
+Investigating Bn254 API
+Adapting to API changes
+The SDK API changed: env.crypto().bn254_g1_mul() doesn't exist anymore — it's now env.crypto().bn254().g1_mul() with typed Bn254G1Affine/Bn254G2Affine types. I need to update both contract files.
+
+Now I have the full picture. The soroban-sdk 26.0.1 API moved from env.crypto().bn254_g1_mul() to env.crypto().bn254().g1_mul() with typed structs. I need to update both contract files and the test helper. Let me do all edits in parallel.
+
+Now I need to update g1_negate in ultrahonk_verifier to accept raw bytes and try building.
+
+Build succeeded — no errors! Let me copy the WASMs and deploy.
+
+WASMs are ready. Let me deploy the new contracts to testnet now.
+
+The G2_GEN hex has a byte-split error (got 129 bytes). The contracts are already uploaded and instantiated — I just need to fix the hex and run initialization. Let me write a targeted init script.
+
+All four contracts initialized on testnet. Now I need to update the frontend with the new contract IDs, then verify the credential flow works end-to-end.
+
+The new contracts are live. Let me update the hardcoded fallback IDs in contracts.ts and check the app.
+
+Both workflows are running and Vite picked up the contract ID changes via HMR. Let me screenshot the credential flow and run the unit tests in parallel.
+
+Now I have the full picture of all test errors. Let me fix everything in parallel:
+
+revoke_credential now requires a reason_code: u32 (3rd arg) — tests pass only 2
+prune_expired requires admin — test passes none
+g1_negate now takes &[u8; 64] and returns [u8; 64] — tests use BytesN<64>
+ultrahonk_verifier valid_proof uses random bytes that won't pass real BN254 pairing
+Running tests and code review
+You've reached your daily free quota limit. It will reset at 12:00 AM UTC.
+
+
+.
+"
+ .
