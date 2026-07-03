@@ -204,7 +204,7 @@ const CONTRACT_ITEMS: AccordionItem[] = [
   asset: Symbol,
   credential: BytesN<32>,
 ) -> bool`} />
-        <code className="text-xs px-2 py-1 rounded block mt-1" style={{ background: "var(--bg-base)", color: "var(--accent-primary)" }}>CC2CNABDTKZ7ZJGZHP24IE43GNW7PUZPOUZJ6SNGMSLQVWEGQO62EKKI</code>
+        <code className="text-xs px-2 py-1 rounded block mt-1" style={{ background: "var(--bg-base)", color: "var(--accent-primary)" }}>CCDELZD24MZDQY4U7IA6MR5PLQVQXMVVAG4RX6RHWTD57U7YRH42VF35</code>
       </div>
     ),
   },

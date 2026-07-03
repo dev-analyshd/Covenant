@@ -185,6 +185,7 @@ Other commands:
 - **View key selective disclosure**: `view_key_hash = poseidon2(credential_secret, 1)` is stored on-chain as the circuit public output. Regulators present this same 32-byte value; both `regulator_audit` (CovenantSettlement) and `rotate_view_key` (CovenantRegistry) verify via direct equality — no re-hashing on-chain. The ZK proof binds `credential_secret`, making direct comparison cryptographically sound.
 - **Demo signing is server-side only**: `STELLAR_SECRET` lives in the server env var; the browser holds only the public key (`DEMO_PUBLIC`). Demo transactions are built unsigned in the browser, posted to `POST /api/demo/sign`, and submitted from the server. No `VITE_` secret ever enters the bundle.
 - **Overflow-safe settlement math**: `amount * max_slippage_bps / 10000` uses `checked_mul` + `checked_div` + `checked_sub`, returning `SettlementError::Overflow` on any overflow — no silent truncation.
+- **No plaintext amount/asset on-chain**: `SettlementRecord` no longer stores `amount`/`asset` fields — they were plaintext leaks of exactly the data the ZK proof is meant to hide. Amount/asset remain function parameters (used only for the real token transfer) but are never persisted to contract storage or emitted in events.
 
 ---
 
@@ -194,10 +195,12 @@ Other commands:
 |---|---|
 | UltraHonkVerifier | `CAURSBIA5JVEZTRDN2OATBLMQUUTNEDFKJUDHUB5KBDKF3JCGCT67VYW` |
 | CovenantRegistry | `CDGVCDVWUZSCO4AIE34RVOEV7GUMZYGS7WN7PIJMZF5GN3K7WI3NZ7NJ` |
-| CovenantSettlement | `CC2CNABDTKZ7ZJGZHP24IE43GNW7PUZPOUZJ6SNGMSLQVWEGQO62EKKI` |
+| CovenantSettlement | `CCDELZD24MZDQY4U7IA6MR5PLQVQXMVVAG4RX6RHWTD57U7YRH42VF35` (redeployed July 3 2026 — see below) |
 | ComplianceBridge | `CCHOTPRBSC52QENAQ7KTZN6BMYZG4JD3JOZ7GXPUVIA5X2LVF6QT3JP2` |
 
 Demo account: `GBYD...SE2V` (~9,989 XLM testnet balance)
+
+**CovenantSettlement redeploy (July 3 2026)**: the old contract `CC2CNABDTKZ7ZJGZHP24IE43GNW7PUZPOUZJ6SNGMSLQVWEGQO62EKKI` predates the `upgrade()` admin function and could not be upgraded in place, so a fresh instance was deployed and initialized with the same registry/verifier/min_tier (2). `contract-ids.json` (root and `artifacts/covenant/public/`) now points at the new ID. All settlement history on the old contract is orphaned (testnet only, no migration needed). ComplianceBridge stores a `settlement_contract` field at init but never actually calls into it, so it did not need to change.
 
 ---
 
@@ -239,6 +242,11 @@ Skipped tests (testnet deployment state — not code bugs):
 - **τ=1 SRS guard added**: `CovenantRegistry` exposes two new view functions — `srs_is_testnet() → bool` (compares stored VK against G₂ generator) and `protocol_version_required() → u32` (returns 26). Both prove API routes add `X-SRS-Warning` response header and `srsMode: "testnet-tau1"` / `srsWarning` metadata fields so callers can detect the insecure SRS programmatically.
 - **Stale comment removed from `contracts.ts`**: "Falls back to DEMO_KEYPAIR" replaced with accurate description of server-side demo signing.
 
+### Round 3 (July 3 2026) — Amount/asset privacy leak in SettlementRecord
+
+- **Plaintext `amount`/`asset` removed from `SettlementRecord`**: The on-chain settlement record stored the exact settled amount and asset in cleartext, defeating the entire purpose of hiding them as ZK circuit witnesses — anyone could read a "private" settlement's amount directly from chain state. Both fields removed from the struct and from both construction sites (`initiate_settlement`, `batch_settle`); the values remain function parameters used only to execute the real token transfer, never persisted or emitted.
+- **Redeployed, not upgraded**: The live testnet `CovenantSettlement` contract predates its own `upgrade()` function, so it could not be upgraded in place — a new instance was deployed and initialized with the existing `CovenantRegistry`/`UltraHonkVerifier` addresses and `min_tier = 2`. See "Deployed Contracts" above for the new ID.
+
 ### Pending (requires external action)
 
 - **Powers-of-Tau ceremony**: A real trusted-setup MPC ceremony with multiple independent participants is required before any mainnet deployment. Until then, all proofs use the τ=1 SRS and carry no cryptographic security.
@@ -259,6 +267,7 @@ Skipped tests (testnet deployment state — not code bugs):
 - **Rust compiler version**: local `rustc` is 1.88.0; `soroban-sdk` requires 1.91.0. `cargo test` and `cargo check` fail locally — contracts must be built and tested in a CI environment with the correct toolchain, or via `stellar contract build` with a matching toolchain
 - **`batch_settle` ABI changed**: `encrypted_trails: Vec<BytesN<64>>` is now required as the 8th argument (before `view_key_hash`). Any existing off-chain callers of `batch_settle` must be updated
 - **View key format change**: `view_key_hash` stored on-chain is now the raw `poseidon2(credential_secret, 1)` output (32 bytes, no SHA-256 wrap). Credentials registered before this fix used a SHA-256-wrapped value and cannot be audited with the new contracts. Redeploy contracts and re-register credentials after any testnet reset
+- **CovenantSettlement contract ID changed (July 3 2026)**: old ID `CC2CNABDTKZ7ZJGZHP24IE43GNW7PUZPOUZJ6SNGMSLQVWEGQO62EKKI` is stale — it lacked an `upgrade()` function so a fresh contract had to be deployed to ship the `SettlementRecord` privacy fix. Any settlements made against the old ID are unreachable from the app now. Always read the live ID from `contract-ids.json`, never hardcode it
 
 ---
 

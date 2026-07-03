@@ -49,7 +49,7 @@ export const CONTRACTS = {
   covenant_registry:         import.meta.env.VITE_CONTRACT_REGISTRY
                                ?? "CDGVCDVWUZSCO4AIE34RVOEV7GUMZYGS7WN7PIJMZF5GN3K7WI3NZ7NJ",
   covenant_settlement:       import.meta.env.VITE_CONTRACT_SETTLEMENT
-                               ?? "CC2CNABDTKZ7ZJGZHP24IE43GNW7PUZPOUZJ6SNGMSLQVWEGQO62EKKI",
+                               ?? "CCDELZD24MZDQY4U7IA6MR5PLQVQXMVVAG4RX6RHWTD57U7YRH42VF35",
   covenant_compliance_bridge: import.meta.env.VITE_CONTRACT_BRIDGE
                                ?? "CCHOTPRBSC52QENAQ7KTZN6BMYZG4JD3JOZ7GXPUVIA5X2LVF6QT3JP2",
 } as const;

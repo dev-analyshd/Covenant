@@ -36,7 +36,7 @@ const CONTRACTS = [
   {
     name: "CovenantSettlement",
     address: "CCBD…5ODA",
-    fullAddress: "CC2CNABDTKZ7ZJGZHP24IE43GNW7PUZPOUZJ6SNGMSLQVWEGQO62EKKI",
+    fullAddress: "CCDELZD24MZDQY4U7IA6MR5PLQVQXMVVAG4RX6RHWTD57U7YRH42VF35",
     color: "#10b981",
     desc: "ZK-gated SAC transfers with encrypted compliance trail and regulator audit portal",
     functions: [
