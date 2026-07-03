@@ -56,10 +56,13 @@ interface WalletState {
 }
 
 export const useWalletStore = create<WalletState>((set, get) => ({
-  address: null,
-  walletId: null,
+  // Pre-seed the demo account so the first refresh() (which runs before
+  // connectDemo() due to React's child-before-parent effect ordering) already
+  // has the correct address and never falls back to the ephemeral COVENANT_PUBLIC.
+  address: DEMO_PUBLIC,
+  walletId: "demo",
   connecting: false,
-  walletStatus: "disconnected",
+  walletStatus: "connected",
   error: null,
   usingDemo: true,
 
