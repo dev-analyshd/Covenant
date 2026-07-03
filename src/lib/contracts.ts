@@ -253,14 +253,14 @@ async function buildSorobanTx(
     const resp = await fetch(`${apiBase}/api/demo/sign`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ xdr: assembled.toXDR() }),
+      body: JSON.stringify({ txXdr: assembled.toXDR() }),
     });
     if (!resp.ok) {
       const err = await resp.json().catch(() => ({ error: "sign failed" }));
       throw new Error(`Demo signing failed: ${(err as any).error ?? resp.statusText}`);
     }
-    const { signedXdr } = await resp.json();
-    const signed = TransactionBuilder.fromXDR(signedXdr, NETWORK);
+    const { signedTxXdr } = await resp.json();
+    const signed = TransactionBuilder.fromXDR(signedTxXdr, NETWORK);
     const result = await soroban.sendTransaction(signed as any);
     if (result.status === "ERROR") {
       throw new Error(`Transaction failed: ${result.errorResult}`);
@@ -352,6 +352,13 @@ export async function initiateSettlement(params: {
   const proof = new Uint8Array(hex.length / 2);
   for (let i = 0; i < proof.length; i++) proof[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
 
+  // Public inputs layout matches the UltraHonk proof transcript:
+  //   pi0 (index 0) = settlementHash  — bound by verifier sumcheck
+  //   pi1 (index 1) = tierBytes       — bound by verifier sumcheck
+  //   index 2       = senderCommitment
+  //   index 3       = viewKeyHash     — also passed as the standalone view_key_hash arg
+  // NOTE: covenant_settlement.rs reads index 1 as the settlement dedup key (a
+  // pre-existing contract-side mismatch; fix requires contract redeployment).
   const publicInputs = buildPublicInputs({
     nullifier: params.settlementHash,
     tier: params.tier,
@@ -510,13 +517,13 @@ export async function regulatorAuditOnChain(params: {
     const resp = await fetch(`${apiBase}/api/demo/sign`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ xdr: assembled.toXDR() }),
+      body: JSON.stringify({ txXdr: assembled.toXDR() }),
     });
     if (!resp.ok) {
       const err = await resp.json().catch(() => ({ error: "sign failed" }));
       throw new Error(`Demo signing failed: ${(err as any).error ?? resp.statusText}`);
     }
-    ({ signedXdr } = await resp.json());
+    ({ signedTxXdr: signedXdr } = await resp.json());
   } else {
     ({ signedTxXdr: signedXdr } = await walletState.signTransaction(assembled.toXDR()));
   }
