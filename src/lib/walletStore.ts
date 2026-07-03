@@ -13,6 +13,8 @@ import { CactusLinkModule } from "@creit.tech/stellar-wallets-kit/modules/cactus
 import { OneKeyModule } from "@creit.tech/stellar-wallets-kit/modules/onekey";
 import { LedgerModule } from "@creit.tech/stellar-wallets-kit/modules/ledger";
 import { COVENANT_PUBLIC } from "./stellar";
+import { DEMO_PUBLIC } from "./constants";
+export { DEMO_PUBLIC } from "./constants";
 
 let inited = false;
 
@@ -47,8 +49,9 @@ interface WalletState {
   walletStatus: WalletStatus;
   error: string | null;
   usingDemo: boolean;
+  connectDemo: () => void;
   connect: () => Promise<void>;
-  disconnect: () => Promise<void>;
+  disconnect: () => void;
   signTransaction: (xdr: string) => Promise<{ signedTxXdr: string }>;
 }
 
@@ -60,6 +63,19 @@ export const useWalletStore = create<WalletState>((set, get) => ({
   error: null,
   usingDemo: true,
 
+  /** Connect instantly using the server-side demo account. No extension needed. */
+  connectDemo: () => {
+    set({
+      address: DEMO_PUBLIC,
+      walletId: "demo",
+      usingDemo: true,
+      walletStatus: "connected",
+      error: null,
+      connecting: false,
+    });
+  },
+
+  /** Open the StellarWalletsKit modal to connect a real browser extension wallet. */
   connect: async () => {
     ensureInit();
     set({ connecting: true, error: null, walletStatus: "connecting" });
@@ -69,7 +85,11 @@ export const useWalletStore = create<WalletState>((set, get) => ({
       set({ address, walletId, connecting: false, usingDemo: false, walletStatus: "connected", error: null });
     } catch (err: any) {
       const msg: string = err?.message ?? "Wallet connection failed or was cancelled";
-      // Distinguish between locked wallet and unauthorised/cancelled
+      // If user cancelled the modal, quietly return to demo mode rather than showing error
+      if (msg.includes("closed the modal") || (err as any)?.code === -1) {
+        set({ connecting: false, walletStatus: get().address ? "connected" : "disconnected", error: null });
+        return;
+      }
       const isLocked = /lock|locked/i.test(msg);
       const status: WalletStatus = isLocked ? "locked" : "error";
       const userMsg = isLocked
@@ -79,22 +99,30 @@ export const useWalletStore = create<WalletState>((set, get) => ({
     }
   },
 
-  disconnect: async () => {
-    try {
-      await StellarWalletsKit.disconnect();
-    } catch {
-      // ignore
-    }
-    set({ address: null, walletId: null, usingDemo: true, error: null, walletStatus: "disconnected" });
+  disconnect: () => {
+    try { StellarWalletsKit.disconnect(); } catch { /* ignore */ }
+    // Return to demo-connected state rather than fully disconnected
+    set({
+      address: DEMO_PUBLIC,
+      walletId: "demo",
+      usingDemo: true,
+      error: null,
+      walletStatus: "connected",
+    });
   },
 
   signTransaction: async (xdr: string) => {
     const { usingDemo } = get();
     if (usingDemo) {
-      throw new Error("Connect a real wallet to sign — demo mode uses server-side signing only.");
+      // Demo mode: delegate to server-side signing — never reaches here in normal flow
+      throw new Error("Demo mode uses server-side signing — this path should not be called directly.");
     }
+    const IS_MAINNET = typeof window !== "undefined" &&
+      (import.meta as any).env?.VITE_STELLAR_NETWORK === "mainnet";
     return StellarWalletsKit.signTransaction(xdr, {
-      networkPassphrase: "Test SDF Network ; September 2015",
+      networkPassphrase: IS_MAINNET
+        ? "Public Global Stellar Network ; September 2015"
+        : "Test SDF Network ; September 2015",
       address: get().address ?? undefined,
     });
   },

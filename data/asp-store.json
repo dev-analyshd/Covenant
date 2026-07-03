@@ -107,6 +107,18 @@
       "travelRuleCompleted": false,
       "vasp": "meridian-bank",
       "proofHash": "0af9abf8c52fd882ac44461186d18071cc54bb77bbd585fc11937689fedef76e"
+    },
+    {
+      "id": "ASP-DD48DB9CFDA28056",
+      "commitmentHash": "2928a16e8a679a3189060d90ecfb51ac98a9d4e27e7b535c8ff35efcb0cf4be4",
+      "asset": "USDC",
+      "amountBand": "1K–10K",
+      "privacySetSize": 10,
+      "timestamp": "2026-07-03T14:15:24.032Z",
+      "travelRuleRequired": true,
+      "travelRuleCompleted": false,
+      "vasp": "Self",
+      "proofHash": "8043cfaa48b390da2021023dc799090f9641acb370887ad0aaadde9d327e658c"
     }
   ],
   "withdrawals": [

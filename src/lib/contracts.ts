@@ -43,11 +43,8 @@ export const MAINNET_NETWORK = Networks.PUBLIC;
 export const soroban = new StellarRpc.Server(RPC_URL);
 
 // ── Demo account public key ───────────────────────────────────────────────────
-// This is the TESTNET-ONLY demo account used for contract interaction previews.
-// The corresponding secret key has been publicly disclosed; it must never be
-// used on mainnet. All demo signing routes through POST /api/demo/sign, which
-// reads STELLAR_SECRET from the server environment — never from the browser.
-export const DEMO_PUBLIC = "GBYDMVBXNU7O2VIJBGTSSLBEQLBP4IHA54XFUJAOBDYZGP2BLRTOSE2V";
+// Single source of truth lives in src/lib/constants.ts — import from there.
+export { DEMO_PUBLIC } from "./constants";
 
 // ── Contract IDs — read from VITE_ env vars; fall back to testnet deployment ──
 // Override in .env: VITE_CONTRACT_COVENANT_REGISTRY=C... etc.

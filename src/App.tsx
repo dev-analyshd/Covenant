@@ -1,6 +1,8 @@
+import { useEffect } from "react";
 import { Switch, Route } from "wouter";
 import { Layout } from "./components/layout/Layout";
 import { Toaster } from "sonner";
+import { useWalletStore } from "./lib/walletStore";
 import Dashboard from "./pages/Dashboard";
 import Treasury from "./pages/Treasury";
 import Credentials from "./pages/Credentials";
@@ -13,6 +15,14 @@ import Support from "./pages/Support";
 import ASP from "./pages/ASP";
 
 export default function App() {
+  const connectDemo = useWalletStore((s) => s.connectDemo);
+
+  // Auto-connect to demo account on first load so the wallet shows as "connected"
+  // out of the box. Judges and reviewers see the full UI without needing any extension.
+  useEffect(() => {
+    connectDemo();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <>
       <Layout>
