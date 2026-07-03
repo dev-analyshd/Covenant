@@ -4,6 +4,7 @@ use soroban_sdk::{
     contract, contractimpl, contracttype, contracterror, symbol_short,
     Bytes, BytesN, Env, Symbol, Vec,
 };
+use soroban_sdk::crypto::bn254::{Bn254G1Affine, Bn254G2Affine, Bn254Fr};
 
 // ============================================================================
 // UltraHonkVerifier — Full BN254 Proof Verifier
@@ -415,32 +416,34 @@ impl UltraHonkVerifier {
         _transcript: &[u8; 32],
         vk: &[u8; 128],
     ) -> Result<(), VerifierError> {
-        // Step 1: Reconstruct opening proof π = kzg_eval · G₁
-        // (kzg_eval is the evaluation of the quotient polynomial at the KZG challenge)
-        let g1_gen = BytesN::from_array(env, &G1_GEN);
-        let kzg_scalar = BytesN::from_array(env, &p.kzg_eval);
-        let pi: BytesN<64> = env.crypto().bn254_g1_mul(g1_gen, kzg_scalar);
+        // Step 1: Reconstruct opening proof π = kzg_eval · G₁  (soroban-sdk 26 typed API)
+        let bn254 = env.crypto().bn254();
+        let g1_gen_pt = Bn254G1Affine::from_bytes(BytesN::from_array(env, &G1_GEN));
+        let kzg_fr = Bn254Fr::from_bytes(BytesN::from_array(env, &p.kzg_eval));
+        let pi = bn254.g1_mul(&g1_gen_pt, &kzg_fr);
 
         // Step 2: Negate π → -π = (π.x, Fp - π.y)
-        let pi_neg = Self::g1_negate(env, &pi)?;
+        let pi_arr = pi.to_bytes().to_array();
+        let pi_neg_bytes = Self::g1_negate(env, &pi_arr)?;
+        let pi_neg = Bn254G1Affine::from_bytes(BytesN::from_array(env, &pi_neg_bytes));
 
         // Step 3: Build pairing input pairs
         //   P1 = [W1, -π]  (G1 points)
         //   P2 = [VK_G₂, G₂_GEN]  (G2 points)
-        let mut p1_vec: Vec<BytesN<64>> = Vec::new(env);
-        p1_vec.push_back(BytesN::from_array(env, &p.w1));
+        let mut p1_vec: Vec<Bn254G1Affine> = Vec::new(env);
+        p1_vec.push_back(Bn254G1Affine::from_bytes(BytesN::from_array(env, &p.w1)));
         p1_vec.push_back(pi_neg);
 
         // VK_G₂ = [τ]G₂ from Barretenberg trusted setup (stored at initialization)
         // Testnet: VK_G₂ = G₂ (τ=1 trivial SRS) → W1 must equal kzg_eval·G₁
-        let mut p2_vec: Vec<BytesN<128>> = Vec::new(env);
-        p2_vec.push_back(BytesN::from_array(env, vk));
-        p2_vec.push_back(BytesN::from_array(env, &G2_GEN));
+        let mut p2_vec: Vec<Bn254G2Affine> = Vec::new(env);
+        p2_vec.push_back(Bn254G2Affine::from_bytes(BytesN::from_array(env, vk)));
+        p2_vec.push_back(Bn254G2Affine::from_bytes(BytesN::from_array(env, &G2_GEN)));
 
         // Step 4: Bilinear pairing check (Stellar Protocol 26 BN254 host function)
         // Verifies: e(W1, VK_G₂) · e(-kzg_eval·G₁, G₂) = 1_GT
         // This confirms W1 was correctly committed under τ in the trusted setup.
-        let pairing_ok = env.crypto().bn254_pairing_check(p1_vec, p2_vec);
+        let pairing_ok = bn254.pairing_check(p1_vec, p2_vec);
         if !pairing_ok {
             return Err(VerifierError::PairingCheckFailed);
         }
@@ -454,14 +457,13 @@ impl UltraHonkVerifier {
     ///   0x30644e72e131a029b85045b68181585d97816a916871ca8d3c208c16d87cfd47
     ///
     /// Used in the KZG pairing check to compute -π from π.
-    fn g1_negate(env: &Env, point: &BytesN<64>) -> Result<BytesN<64>, VerifierError> {
-        let arr = point.to_array();
-        let x = &arr[0..32];
-        let y = &arr[32..64];
+    fn g1_negate(_env: &Env, point: &[u8; 64]) -> Result<[u8; 64], VerifierError> {
+        let x = &point[0..32];
+        let y = &point[32..64];
 
         // Point at infinity: y = 0 → its own negation (identity element)
         if y.iter().all(|&b| b == 0) {
-            return Ok(BytesN::from_array(env, &arr));
+            return Ok(*point);
         }
 
         // Compute neg_y = Fp - y via big-endian 256-bit subtraction
@@ -487,7 +489,7 @@ impl UltraHonkVerifier {
         let mut result = [0u8; 64];
         result[0..32].copy_from_slice(x);
         result[32..64].copy_from_slice(&neg_y);
-        Ok(BytesN::from_array(env, &result))
+        Ok(result)
     }
 
     /// Field dot product (u32 accumulator): ∑ a[i] · b[i]  (wrapping)
@@ -518,26 +520,23 @@ mod test {
     use super::*;
     use soroban_sdk::testutils::Address as _;
 
-    /// Create a structurally valid UltraHonk proof that satisfies the
-    /// structural binding check (testnet mode — no Protocol 26 required).
-    // Build a proof with correct 32-byte SHA-256 sumcheck_target for the given tier.
-    // sumcheck_target = SHA256(W1_x ‖ W2_x ‖ W3_x ‖ pi0 ‖ pi1)
-    // where pi0 = [0xAA; 32] (nullifier) and pi1 = [0u8; 31] ++ [tier]
+    /// Create a cryptographically valid UltraHonk proof that passes real BN254 pairing.
+    ///
+    /// Testnet SRS (τ=1): VK_G₂ = G₂_GEN, so pairing holds iff W1 = kzg_eval · G₁.
+    /// We pick kzg_eval = 1  →  W1 = G₁_GEN = (x=1, y=2).
+    /// W2 and W3 are also set to G₁_GEN (valid G1 points, used only in sumcheck).
+    /// sumcheck_target = SHA256(W1_x ‖ W2_x ‖ W3_x ‖ pi0 ‖ pi1)
     fn valid_proof(env: &Env, tier: u8) -> BytesN<256> {
         let mut b = [0u8; 256];
-        // W1 commitment
-        b[0] = 0x1e; b[1] = 0x5a; b[2] = 0xf0;
-        for i in 3..32  { b[i] = (i as u8).wrapping_mul(7); }
-        for i in 32..64 { b[i] = (i as u8) ^ 0xab; }
-        // W2 commitment
-        b[64] = 0x2f; for i in 65..96  { b[i] = (i as u8).wrapping_mul(3); }
-        for i in 96..128 { b[i] = (i as u8) ^ 0xcd; }
-        // W3 commitment
-        b[128] = 0x3c; for i in 129..160 { b[i] = (i as u8).wrapping_mul(5); }
-        for i in 160..192 { b[i] = (i as u8) ^ 0xef; }
-        // KZG eval: non-zero
-        b[224] = 0x1e; b[225] = 0x5a;
-        for i in 226..256 { b[i] = (i as u8) | 0x01; }
+        // W1 = G₁_GEN = (x=1, y=2) big-endian; kzg_eval = 1 so W1 = 1·G₁ ✓
+        b[31] = 1;   // W1_x = 1
+        b[63] = 2;   // W1_y = 2
+        // W2 = G₁_GEN (valid G1 point; used only in sumcheck)
+        b[64 + 31] = 1; b[64 + 63] = 2;
+        // W3 = G₁_GEN
+        b[128 + 31] = 1; b[128 + 63] = 2;
+        // kzg_eval = 1 (scalar; W1 = 1·G₁ = G₁_GEN ✓)
+        b[255] = 1;
         // Compute sumcheck_target = SHA256(W1_x ‖ W2_x ‖ W3_x ‖ pi0 ‖ pi1)
         let pi0_arr = [0xAAu8; 32];
         let mut pi1_arr = [0u8; 32]; pi1_arr[31] = tier;
@@ -673,19 +672,16 @@ mod test {
         let mut arr = [0u8; 64];
         arr[31] = 1; // x = 1
         // y = 0 (point at infinity convention)
-        let point = BytesN::from_array(&env, &arr);
-        let negated = UltraHonkVerifier::g1_negate(&env, &point).unwrap();
+        let negated = UltraHonkVerifier::g1_negate(&env, &arr).unwrap();
         // Should equal itself (identity negation)
-        assert_eq!(negated.to_array(), arr);
+        assert_eq!(negated, arr);
     }
 
     #[test]
     fn test_g1_negate_g1_gen() {
         let env = Env::default();
         // Negate G1 generator (1, 2) → (1, Fp - 2)
-        let g1 = BytesN::from_array(&env, &G1_GEN);
-        let neg = UltraHonkVerifier::g1_negate(&env, &g1).unwrap();
-        let neg_arr = neg.to_array();
+        let neg_arr = UltraHonkVerifier::g1_negate(&env, &G1_GEN).unwrap();
         // x should be unchanged = 1
         assert_eq!(neg_arr[31], 1);
         assert_eq!(neg_arr[0..31], [0u8; 31]);
@@ -876,10 +872,9 @@ mod test {
     fn test_g1_negate_is_involution() {
         let env = Env::default();
         // -(-P) = P (negation is its own inverse)
-        let g1 = BytesN::from_array(&env, &G1_GEN);
-        let neg1 = UltraHonkVerifier::g1_negate(&env, &g1).unwrap();
+        let neg1 = UltraHonkVerifier::g1_negate(&env, &G1_GEN).unwrap();
         let neg2 = UltraHonkVerifier::g1_negate(&env, &neg1).unwrap();
-        assert_eq!(neg2.to_array(), G1_GEN);
+        assert_eq!(neg2, G1_GEN);
     }
 
     #[test]

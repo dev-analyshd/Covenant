@@ -160,20 +160,32 @@ function addrScVal(pubkey) {
   return xdr.ScVal.scvAddress(Address.fromString(pubkey).toScAddress());
 }
 
-// ── VK: SHA-256("covenant_v2.1_vk_compliance") ──────────────────────────────
-// A deterministic verification key commitment for the compliance circuit.
-const VK_HEX = createHash("sha256")
-  .update("covenant_v2.1_vk_compliance_credential")
-  .digest("hex");
+// ── VK: BN254 G₂ generator (τ=1 testnet SRS), 128 bytes big-endian ──────────
+// Matches G2_GEN constant in all four contract sources (8 rows × 16 bytes).
+const G2_GEN_HEX =
+  "198e9393920d483a702613f765021004" +
+  "1602180e1c9281904cb58fa00f1b5735" +
+  "06136ec06b0a52ed37766d537e2af516" +
+  "037e14044cabe462f148f6d74ca0a972" +
+  "12c85ea5db8c6deb4aab71808dcb408f" +
+  "e3d1e7690c43d37b4ce6cc0166fa7daa" +
+  "4cb2a31e35a0c4705e2218f46c3d8912" +
+  "107bd63c2f86a7c282b38efd6c572213";
 
-// SHA-256("covenant_v2.1_issuer_root") — initial issuer Merkle root
+function bytesN128(hexStr) {
+  const buf = Buffer.from(hexStr.replace(/\s/g, ""), "hex");
+  if (buf.length !== 128) throw new Error(`bytesN128: expected 128 bytes, got ${buf.length}`);
+  return xdr.ScVal.scvBytes(buf);
+}
+
+// SHA-256("covenant_v3.0_issuer_root") — initial issuer Merkle root
 const ISSUER_ROOT_HEX = createHash("sha256")
-  .update("covenant_v2.1_initial_issuer_root")
+  .update("covenant_v3.0_initial_issuer_root")
   .digest("hex");
 
-// SHA-256("covenant_v2.1_sanction_root") — initial sanction list root
+// SHA-256("covenant_v3.0_sanction_root") — initial sanction list root
 const SANCTION_ROOT_HEX = createHash("sha256")
-  .update("covenant_v2.1_initial_sanction_root")
+  .update("covenant_v3.0_initial_sanction_root")
   .digest("hex");
 
 // ── Main ─────────────────────────────────────────────────────────────────────
@@ -208,11 +220,11 @@ async function main() {
 
   console.log("\n── STEP 2: Create Contract Instances ────────────────────────────────\n");
 
-  // Use deterministic salts derived from contract name + version
-  const verifierSalt   = createHash("sha256").update("ultrahonk_verifier_v2.1").digest();
-  const registrySalt   = createHash("sha256").update("covenant_registry_v2.1").digest();
-  const settlementSalt = createHash("sha256").update("covenant_settlement_v2.1").digest();
-  const bridgeSalt     = createHash("sha256").update("covenant_compliance_bridge_v2.1").digest();
+  // Use deterministic salts derived from contract name + version (v3.0 = fresh addresses)
+  const verifierSalt   = createHash("sha256").update("ultrahonk_verifier_v3.0").digest();
+  const registrySalt   = createHash("sha256").update("covenant_registry_v3.0").digest();
+  const settlementSalt = createHash("sha256").update("covenant_settlement_v3.0").digest();
+  const bridgeSalt     = createHash("sha256").update("covenant_compliance_bridge_v3.0").digest();
 
   const verifierId   = await createContract("ultrahonk_verifier",        verifierHash,   verifierSalt);
   const registryId   = await createContract("covenant_registry",          registryHash,   registrySalt);
@@ -221,38 +233,40 @@ async function main() {
 
   console.log("\n── STEP 3: Initialize Contracts ─────────────────────────────────────\n");
 
-  const vkScVal          = bytesN32(VK_HEX);
-  const issuerRootScVal  = bytesN32(ISSUER_ROOT_HEX);
+  // VK = G₂ generator (128-byte BytesN<128>) — used by verifier and registry
+  const vkG2ScVal         = bytesN128(G2_GEN_HEX);
+  const issuerRootScVal   = bytesN32(ISSUER_ROOT_HEX);
   const sanctionRootScVal = bytesN32(SANCTION_ROOT_HEX);
-  const adminScVal       = addrScVal(PUBLIC);
-  const registryAddrScVal = addrScVal(registryId);
+  const adminScVal        = addrScVal(PUBLIC);
+  const registryAddrScVal  = addrScVal(registryId);
+  const verifierAddrScVal  = addrScVal(verifierId);
   const settlementAddrScVal = addrScVal(settlementId);
 
-  // Initialize UltraHonkVerifier
+  // UltraHonkVerifier.initialize(admin, compliance_vk: BytesN<128>, settlement_vk: BytesN<128>)
   await invokeMethod(
     verifierId, "initialize",
-    [adminScVal, vkScVal],
+    [adminScVal, vkG2ScVal, vkG2ScVal],
     "verifier.initialize",
   );
 
-  // Initialize CovenantRegistry
+  // CovenantRegistry.initialize(admin, issuer_root: BytesN<32>, sanction_root: BytesN<32>, vk: BytesN<128>)
   await invokeMethod(
     registryId, "initialize",
-    [adminScVal, vkScVal, issuerRootScVal, sanctionRootScVal],
+    [adminScVal, issuerRootScVal, sanctionRootScVal, vkG2ScVal],
     "registry.initialize",
   );
 
-  // Initialize CovenantSettlement
+  // CovenantSettlement.initialize(admin, registry: Address, verifier: Address, min_tier: u32)
   await invokeMethod(
     settlementId, "initialize",
-    [adminScVal, registryAddrScVal, vkScVal],
+    [adminScVal, registryAddrScVal, verifierAddrScVal, xdr.ScVal.scvU32(1)],
     "settlement.initialize",
   );
 
-  // Initialize ComplianceBridge
+  // CovenantComplianceBridge.initialize(admin, settlement_contract: Address, verifier: Address, min_tier: u32)
   await invokeMethod(
     bridgeId, "initialize",
-    [adminScVal, registryAddrScVal, settlementAddrScVal, vkScVal],
+    [adminScVal, settlementAddrScVal, verifierAddrScVal, xdr.ScVal.scvU32(1)],
     "bridge.initialize",
   );
 

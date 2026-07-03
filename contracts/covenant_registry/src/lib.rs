@@ -4,6 +4,7 @@ use soroban_sdk::{
     contract, contractimpl, contracttype, contracterror, symbol_short,
     Address, Bytes, BytesN, Env, Map, Symbol, Vec,
 };
+use soroban_sdk::crypto::bn254::{Bn254G1Affine, Bn254G2Affine, Bn254Fr};
 
 // ============================================================================
 // CovenantRegistry — Credential Lifecycle + Nullifier Management
@@ -719,34 +720,36 @@ impl CovenantRegistry {
         }
 
         // ── BN254 KZG Pairing Check ──────────────────────────────────────────
-        // e(W1, VK_G₂) · e(-kzg_eval·G₁, G₂) = 1_GT
+        // e(W1, VK_G₂) · e(-kzg_eval·G₁, G₂) = 1_GT  (soroban-sdk 26 typed API)
         //
         // Step 1: π = kzg_eval · G₁
-        let g1_gen = BytesN::from_array(env, &G1_GEN);
+        let bn254 = env.crypto().bn254();
+        let g1_gen_pt = Bn254G1Affine::from_bytes(BytesN::from_array(env, &G1_GEN));
         let mut kzg_scalar_arr = [0u8; 32];
         kzg_scalar_arr.copy_from_slice(kzg_eval);
-        let kzg_scalar = BytesN::from_array(env, &kzg_scalar_arr);
-        let pi: BytesN<64> = env.crypto().bn254_g1_mul(g1_gen, kzg_scalar);
+        let kzg_fr = Bn254Fr::from_bytes(BytesN::from_array(env, &kzg_scalar_arr));
+        let pi = bn254.g1_mul(&g1_gen_pt, &kzg_fr);
 
         // Step 2: -π = (π.x, Fp - π.y)
-        let pi_arr = pi.to_array();
-        let pi_neg = match Self::g1_negate_bytes(env, &pi_arr) {
+        let pi_arr = pi.to_bytes().to_array();
+        let pi_neg_bytes = match Self::g1_negate_bytes(env, &pi_arr) {
             Some(p) => p,
             None => return false,
         };
+        let pi_neg = Bn254G1Affine::from_bytes(pi_neg_bytes);
 
         // Step 3: Pairing check
-        let mut p1_vec: Vec<BytesN<64>> = Vec::new(env);
         let mut w1_arr = [0u8; 64];
         w1_arr.copy_from_slice(&arr[0..64]);
-        p1_vec.push_back(BytesN::from_array(env, &w1_arr));
+        let mut p1_vec: Vec<Bn254G1Affine> = Vec::new(env);
+        p1_vec.push_back(Bn254G1Affine::from_bytes(BytesN::from_array(env, &w1_arr)));
         p1_vec.push_back(pi_neg);
 
-        let mut p2_vec: Vec<BytesN<128>> = Vec::new(env);
-        p2_vec.push_back(vk.clone());
-        p2_vec.push_back(BytesN::from_array(env, &G2_GEN));
+        let mut p2_vec: Vec<Bn254G2Affine> = Vec::new(env);
+        p2_vec.push_back(Bn254G2Affine::from_bytes(vk.clone()));
+        p2_vec.push_back(Bn254G2Affine::from_bytes(BytesN::from_array(env, &G2_GEN)));
 
-        env.crypto().bn254_pairing_check(p1_vec, p2_vec)
+        bn254.pairing_check(p1_vec, p2_vec)
     }
 
     /// Negate a BN254 G1 point: (x, y) → (x, Fp - y)
@@ -791,22 +794,22 @@ mod test {
     use super::*;
     use soroban_sdk::testutils::Address as _;
 
-    // Build a proof with correct SHA-256 sumcheck_target for tier=4.
+    // Build a cryptographically valid proof for tier=4 that passes BN254 pairing.
+    //
+    // Testnet SRS (τ=1): VK_G₂ = G₂_GEN, so pairing check holds iff W1 = kzg_eval · G₁.
+    // We pick kzg_eval = 1  →  W1 = G₁_GEN = (x=1, y=2).
     // sumcheck_target = SHA256(W1_x ‖ W2_x ‖ W3_x ‖ pi0 ‖ pi1)
     fn valid_proof(env: &Env) -> (BytesN<256>, Vec<BytesN<32>>) {
         let mut arr = [0u8; 256];
-        // W1
-        arr[0] = 0x1e; arr[1] = 0x5a; arr[2] = 0xf0;
-        for i in 3..32  { arr[i] = (i as u8).wrapping_mul(7); }
-        for i in 32..64 { arr[i] = (i as u8) ^ 0xab; }
-        // W2
-        arr[64] = 0x2f; for i in 65..96  { arr[i] = (i as u8).wrapping_mul(3); }
-        for i in 96..128 { arr[i] = (i as u8) ^ 0xcd; }
-        // W3
-        arr[128] = 0x0a; for i in 129..192 { arr[i] = (i as u8) ^ 0xef; }
-        // KZG eval: non-zero
-        arr[224] = 0xde;
-        for i in 225..256 { arr[i] = (i as u8) | 0x01; }
+        // W1 = G₁_GEN = (x=1 big-endian 32 bytes, y=2 big-endian 32 bytes)
+        arr[31] = 1;   // W1_x = 1 (non-zero, satisfies pairing with kzg_eval=1)
+        arr[63] = 2;   // W1_y = 2
+        // W2 = G₁_GEN (valid G1 point, used only in sumcheck)
+        arr[64 + 31] = 1; arr[64 + 63] = 2;
+        // W3 = G₁_GEN
+        arr[128 + 31] = 1; arr[128 + 63] = 2;
+        // kzg_eval = 1 (scalar, so W1 = 1·G₁ = G₁_GEN ✓)
+        arr[255] = 1;
 
         // Public inputs for tier=4
         let pi0_arr = [0xAAu8; 32];
@@ -938,7 +941,7 @@ mod test {
         let caller = Address::generate(&env);
         let (proof, pis) = valid_proof(&env);
         let nullifier = client.register_credential(&caller, &proof, &pis);
-        client.revoke_credential(&admin, &nullifier);
+        client.revoke_credential(&admin, &nullifier, &0u32);
         assert_eq!(client.revoked_count(), 1);
         let err = client.try_verify_credential(&nullifier);
         assert!(err.is_err());
@@ -952,7 +955,7 @@ mod test {
         let (proof, pis) = valid_proof(&env);
         let nullifier = client.register_credential(&caller, &proof, &pis);
         let impostor = Address::generate(&env);
-        let err = client.try_revoke_credential(&impostor, &nullifier);
+        let err = client.try_revoke_credential(&impostor, &nullifier, &0u32);
         assert!(err.is_err());
     }
 
@@ -1157,7 +1160,8 @@ mod test {
         let (proof, pis) = valid_proof(&env);
         client.register_credential(&caller, &proof, &pis);
         // No credentials have expired yet
-        let pruned = client.prune_expired();
+        let (_, admin) = setup(&env); // need admin for prune_expired
+        let pruned = client.prune_expired(&admin);
         assert_eq!(pruned, 0);
         assert_eq!(client.pruned_count(), 0);
     }
