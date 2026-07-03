@@ -1,74 +1,57 @@
 services:
   - type: web
     name: covenant
-    runtime: node
+    runtime: docker
     region: oregon
 
-    buildCommand: >-
-      npm install -g pnpm &&
-      pnpm install &&
-      cd artifacts/api-server && pnpm install && pnpm run build && cd ../.. &&
-      PORT=5000 BASE_PATH=/ pnpm run build
+    dockerfilePath: ./Dockerfile
 
-    startCommand: node --enable-source-maps artifacts/api-server/dist/index.mjs
+    # VITE_ vars are baked into the frontend bundle at image build time.
+    # Override here if you redeploy contracts or switch to mainnet.
+    dockerBuildArgs:
+      VITE_STELLAR_NETWORK: testnet
+      VITE_CONTRACT_ULTRAHONK_VERIFIER: CAURSBIA5JVEZTRDN2OATBLMQUUTNEDFKJUDHUB5KBDKF3JCGCT67VYW
+      VITE_CONTRACT_REGISTRY: CDGVCDVWUZSCO4AIE34RVOEV7GUMZYGS7WN7PIJMZF5GN3K7WI3NZ7NJ
+      VITE_CONTRACT_SETTLEMENT: CCDELZD24MZDQY4U7IA6MR5PLQVQXMVVAG4RX6RHWTD57U7YRH42VF35
+      VITE_CONTRACT_BRIDGE: CCHOTPRBSC52QENAQ7KTZN6BMYZG4JD3JOZ7GXPUVIA5X2LVF6QT3JP2
 
     healthCheckPath: /api/health
 
     envVars:
-      # ── Runtime ────────────────────────────────────────────────────────────
+      # ── Required secrets — set these in Render dashboard → Environment ──────
+      - key: STELLAR_SECRET
+        sync: false          # SAWLPNNYGPLCLYO5PPUCW5MHQ6EYCBONVLASEH3GENWP276OSTJNGKXQ (testnet)
+
+      - key: CORS_ORIGIN
+        sync: false          # paste your Render URL here after first deploy
+
+      - key: API_KEY
+        sync: false          # openssl rand -hex 32
+
+      - key: ADMIN_API_KEY
+        sync: false          # openssl rand -hex 32
+
+      - key: REGULATOR_API_KEY
+        sync: false          # openssl rand -hex 32
+
+      # ── Runtime config (non-secret) ─────────────────────────────────────────
       - key: NODE_ENV
         value: production
 
-      # PORT is injected automatically by Render — do not set it here.
-
-      # ── Required secrets (set in Render dashboard → Environment) ───────────
-      - key: STELLAR_SECRET
-        sync: false          # testnet demo signing key — set in Render dashboard
-
-      - key: CORS_ORIGIN
-        sync: false          # e.g. https://covenant.onrender.com
-
-      - key: API_KEY
-        sync: false          # random 32-byte hex — openssl rand -hex 32
-
-      - key: ADMIN_API_KEY
-        sync: false          # random 32-byte hex — openssl rand -hex 32
-
-      - key: REGULATOR_API_KEY
-        sync: false          # random 32-byte hex — openssl rand -hex 32
-
-      # ── Data paths (ephemeral on free plan; use a Render Disk on paid) ─────
-      - key: CREDENTIAL_STORE_PATH
-        value: ./data/credentials.json
-
-      - key: AUDIT_LOG_PATH
-        value: ./data/audit.log
-
-      - key: ASP_STORE_PATH
-        value: ./data/asp-store.json
-
-      # ── Rate limiting ──────────────────────────────────────────────────────
       - key: PROVE_RATE_LIMIT
         value: "10"
 
-      # ── Stellar network (build-time — baked into the frontend bundle) ──────
-      - key: VITE_STELLAR_NETWORK
-        value: testnet
+      # Data paths inside the container (see volume mount note below)
+      - key: CREDENTIAL_STORE_PATH
+        value: /app/data/credentials.json
 
-      # ── Contract IDs (hardcoded fallbacks exist; override only if redeployed)
-      - key: VITE_CONTRACT_ULTRAHONK_VERIFIER
-        value: CAURSBIA5JVEZTRDN2OATBLMQUUTNEDFKJUDHUB5KBDKF3JCGCT67VYW
+      - key: AUDIT_LOG_PATH
+        value: /app/data/audit.log
 
-      - key: VITE_CONTRACT_REGISTRY
-        value: CDGVCDVWUZSCO4AIE34RVOEV7GUMZYGS7WN7PIJMZF5GN3K7WI3NZ7NJ
+      - key: ASP_STORE_PATH
+        value: /app/data/asp-store.json
 
-      - key: VITE_CONTRACT_SETTLEMENT
-        value: CCDELZD24MZDQY4U7IA6MR5PLQVQXMVVAG4RX6RHWTD57U7YRH42VF35
-
-      - key: VITE_CONTRACT_BRIDGE
-        value: CCHOTPRBSC52QENAQ7KTZN6BMYZG4JD3JOZ7GXPUVIA5X2LVF6QT3JP2
-
-      # ── VASP shared secrets (optional — only needed for Travel Rule exchange)
+      # ── VASP secrets — optional, only needed for Travel Rule exchange ────────
       - key: VASP_SECRET_MERIDIAN
         sync: false
 
@@ -80,3 +63,12 @@ services:
 
       - key: VASP_SECRET_NORDEX
         sync: false
+
+    # ── Persistent disk — upgrade to a paid Render plan to enable ────────────
+    # Uncomment the block below to mount a disk at /app/data so credentials,
+    # ASP deposits, and the audit log survive redeploys.
+    #
+    # disk:
+    #   name: covenant-data
+    #   mountPath: /app/data
+    #   sizeGB: 1

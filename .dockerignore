@@ -1,0 +1,45 @@
+# Dependencies — reinstalled inside the build stage
+node_modules
+artifacts/api-server/node_modules
+artifacts/mockup-sandbox/node_modules
+
+# Build outputs (produced inside the container, not needed from host)
+dist
+artifacts/api-server/dist
+
+# Rust / Soroban contracts — not needed at runtime
+contracts
+target
+
+# Test / CI artefacts
+coverage
+*.test.*
+*.spec.*
+test-*.mjs
+scripts/adversarial-e2e-test.mjs
+
+# Dev tools
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+
+# Replit-specific
+.replit
+.local
+.agents
+replit.nix
+attached_assets
+
+# Logs and local data (runtime data goes in the mounted /app/data volume)
+data
+*.log
+
+# Docs
+*.md
+!README.md
+
+# OS noise
+.DS_Store
+Thumbs.db
