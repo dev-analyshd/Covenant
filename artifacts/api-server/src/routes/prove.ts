@@ -32,6 +32,7 @@ import { hasProof, recordProof, hasSettlement, recordSettlement } from "../lib/r
 import { storeCredential, getCredential } from "../lib/credentialStore.js";
 import { auditLog } from "../lib/auditLog.js";
 import { requireAdminKey, requireApiKey } from "../middleware/auth.js";
+import { getIssuerPubkeyMap, computeIssuerRoot, getIssuerProof } from "../lib/issuerRegistry.js";
 
 const router = Router();
 
@@ -276,23 +277,12 @@ function encryptSecret(secret: Buffer, key: Buffer): { encrypted: string; iv: st
   };
 }
 
-// ── Current issuer root (production: fetched from CovenantRegistry on-chain) ──
-let currentIssuerRoot = {
-  root: "0101010101010101010101010101010101010101010101010101010101010101",
-  label: "Onfido + Jumio + SumSub (initial)",
-  updatedAt: new Date().toISOString(),
-  version: 1,
-  issuers: ["Onfido", "Jumio", "SumSub"],
-};
-
-const TRUSTED_ISSUERS: Record<string, Buffer> = {
-  Onfido:       Buffer.from("9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a0", "hex"),
-  Jumio:        Buffer.from("60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752", "hex"),
-  SumSub:       Buffer.from("fd61a03af4f77d870fc21e05e7e80678095c92d808cf38b4fa4f58a2f6580802", "hex"),
-  "Fractal ID": Buffer.from("a9993e364706816aba3e25717850c26c9cd0d89d7da46d69e7b7bcf7c82edafd", "hex"),
-  Veriff:       Buffer.from("1ef7300d8961fb27252bc22c2c4803bc0a92ce2a9f0d9d12fc0c39e27cc4e01e", "hex"),
-  Persona:      Buffer.from("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "hex"),
-};
+// ── Issuer map — loaded live from the registry (no hardcoded list) ────────────
+// getIssuerPubkeyMap() reflects the current registry state including any
+// admin add/remove operations. Falls back to empty map if registry is empty.
+function getTrustedIssuers(): Record<string, Buffer> {
+  return getIssuerPubkeyMap();
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // POST /api/prove/credential — requires API key (#22/#broken-access-control)
@@ -320,7 +310,7 @@ router.post("/prove/credential", requireApiKey, async (req, res) => {
     const tier = computeTier(riskScoreNum);
 
     // ── Witness generation ────────────────────────────────────────────────────
-    const kycProviderBuf = TRUSTED_ISSUERS[kycProvider as string] ?? poseidon2([Buffer.from(kycProvider)]);
+    const kycProviderBuf = getTrustedIssuers()[kycProvider as string] ?? poseidon2([Buffer.from(kycProvider)]);
 
     // ── Witness: domain separators aligned with compliance_credential.nr circuit ─
     // Circuit: nullifier        = poseidon2::hash([credential_secret, current_timestamp])
@@ -340,8 +330,9 @@ router.post("/prove/credential", requireApiKey, async (req, res) => {
 
     // KYC leaf for Merkle tree
     const kycLeaf = merkleLeaf(poseidon2([kycProviderBuf, secretBuf]));
-    const issuerLeaves = Object.values(TRUSTED_ISSUERS).map(b => merkleLeaf(b));
-    const issuerIndex = Math.max(0, Object.keys(TRUSTED_ISSUERS).indexOf(kycProvider as string));
+    const trustedIssuers = getTrustedIssuers();
+    const issuerLeaves = Object.values(trustedIssuers).map(b => merkleLeaf(b));
+    const issuerIndex = Math.max(0, Object.keys(trustedIssuers).indexOf(kycProvider as string));
     const { path: merklePath, indices: merkleIndices } = merkleProofPath(issuerLeaves, issuerIndex);
     const computedRoot = merkleRoot(issuerLeaves);
 
@@ -690,65 +681,26 @@ router.get("/credential/:id", requireApiKey, async (req, res) => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// GET /api/issuer-root
+// GET /api/issuer-root — legacy alias for GET /api/issuers/root
+// Kept for backwards compatibility with existing frontend callers.
 // ─────────────────────────────────────────────────────────────────────────────
-router.get("/issuer-root", async (_, res) => {
-  const leaves = Object.values(TRUSTED_ISSUERS).map(b => merkleLeaf(b));
-  const root = merkleRoot(leaves);
-  return res.json({
-    ...currentIssuerRoot,
-    computedRoot: root.toString("hex"),
-    issuers: Object.keys(TRUSTED_ISSUERS).map((name, i) => ({
-      name,
-      leaf: leaves[i].toString("hex"),
-    })),
-    merkleTreeDepth: Math.ceil(Math.log2(leaves.length)),
-  });
+router.get("/issuer-root", (_, res) => {
+  return res.json(computeIssuerRoot());
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// PUT /api/issuer-root — requires ADMIN_API_KEY Bearer token (#26)
-// All updates are audit-logged with IP and timestamp.
+// PUT /api/issuer-root — legacy alias; use PUT /api/issuers/:name instead.
+// Kept for backwards compatibility with existing admin tooling.
 // ─────────────────────────────────────────────────────────────────────────────
-router.put("/issuer-root", requireAdminKey, async (req, res) => {
-  try {
-    const { newRoot, label } = req.body;
-    if (!newRoot || !label) {
-      return res.status(400).json({ error: "newRoot and label required" });
-    }
-
-    const rootBytes = Buffer.from(String(newRoot).replace("0x", ""), "hex");
-    if (rootBytes.length !== 32) {
-      return res.status(400).json({ error: "newRoot must be 32 bytes hex" });
-    }
-
-    const version = currentIssuerRoot.version + 1;
-    currentIssuerRoot = {
-      root: rootBytes.toString("hex"),
-      label: String(label),
-      updatedAt: new Date().toISOString(),
-      version,
-      issuers: currentIssuerRoot.issuers,
-    };
-
-    // Structured audit log for all issuer root updates (#26)
-    auditLog("issuer_root_update", {
-      ip: req.ip,
-      newRoot: currentIssuerRoot.root,
-      label: String(label),
-      version,
-    });
-
-    return res.json({
-      success: true,
-      root: currentIssuerRoot.root,
-      version,
-      updatedAt: currentIssuerRoot.updatedAt,
-      sorobanNote: "Submit this root to CovenantRegistry.update_issuer_root() on-chain",
-    });
-  } catch (err: any) {
-    return res.status(500).json({ error: err.message });
-  }
+router.put("/issuer-root", requireAdminKey, (req, res) => {
+  const rootInfo = computeIssuerRoot();
+  auditLog("issuer_root_update_legacy", { ip: req.ip, ...rootInfo });
+  return res.json({
+    success: true,
+    ...rootInfo,
+    sorobanNote: "Submit this root to CovenantRegistry.update_issuer_root() on-chain",
+    deprecationNote: "Use GET/POST/PUT/DELETE /api/issuers/* for full registry management",
+  });
 });
 
 export default router;

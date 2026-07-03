@@ -224,15 +224,49 @@ export interface ClientProofResult {
   };
 }
 
-const TRUSTED_ISSUERS: Record<string, Uint8Array> = {
+// ── Default issuer map (matches server-side seeded defaults) ──────────────────
+// Synchronised from GET /api/issuers at proving time via refreshIssuerMap().
+// The map key is the lowercased issuer name; the value is the 32-byte pubkey.
+const DEFAULT_ISSUER_MAP: Record<string, Uint8Array> = {
   coinbase: hexToU8("9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a0"),
-  onfido: hexToU8("9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a0"),
-  jumio: hexToU8("60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752"),
-  sumsub: hexToU8("fd61a03af4f77d870fc21e05e7e80678095c92d808cf38b4fa4f58a2f6580802"),
-  circle: hexToU8("a9993e364706816aba3e25717850c26c9cd0d89d7da46d69e7b7bcf7c82edafd"),
-  persona: hexToU8("1ef7300d8961fb27252bc22c2c4803bc0a92ce2a9f0d9d12fc0c39e27cc4e01e"),
-  veriff: hexToU8("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+  onfido:   hexToU8("9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a0"),
+  jumio:    hexToU8("60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752"),
+  sumsub:   hexToU8("fd61a03af4f77d870fc21e05e7e80678095c92d808cf38b4fa4f58a2f6580802"),
+  circle:   hexToU8("a9993e364706816aba3e25717850c26c9cd0d89d7da46d69e7b7bcf7c82edafd"),
+  persona:  hexToU8("1ef7300d8961fb27252bc22c2c4803bc0a92ce2a9f0d9d12fc0c39e27cc4e01e"),
+  veriff:   hexToU8("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+  "fractal id": hexToU8("a9993e364706816aba3e25717850c26c9cd0d89d7da46d69e7b7bcf7c82edafd"),
 };
+
+let _liveIssuerMap: Record<string, Uint8Array> | null = null;
+
+/**
+ * Fetch the live issuer list from the registry API and update the local map.
+ * Falls back to DEFAULT_ISSUER_MAP if the API is unreachable.
+ */
+export async function refreshIssuerMap(): Promise<void> {
+  try {
+    const resp = await fetch("/api/issuers");
+    if (!resp.ok) return;
+    const data = await resp.json();
+    const map: Record<string, Uint8Array> = {};
+    for (const issuer of (data.issuers ?? [])) {
+      if (issuer.status === "active") {
+        map[issuer.name.toLowerCase()] = hexToU8(issuer.pubkeyHex);
+      }
+    }
+    if (Object.keys(map).length > 0) _liveIssuerMap = map;
+  } catch {
+    // Non-fatal: fall back to default map
+  }
+}
+
+function getIssuerMap(): Record<string, Uint8Array> {
+  return _liveIssuerMap ?? DEFAULT_ISSUER_MAP;
+}
+
+// Keep TRUSTED_ISSUERS as a named export for backward compatibility
+const TRUSTED_ISSUERS = DEFAULT_ISSUER_MAP;
 
 function hexToU8(hex: string): Uint8Array {
   const h = hex.replace("0x", "").padStart(64, "0").slice(-64);
@@ -285,11 +319,12 @@ export async function proveCredentialClientSide(witness: ClientWitness): Promise
   // No re-hashing on-chain — the ZK proof already binds credential_secret.
   const viewKeyHash = poseidon2Browser([credentialSecret, FIELD_ONE]);
 
-  const kycProviderBuf = TRUSTED_ISSUERS[kycProvider.toLowerCase()] ??
+  const issuerMap = getIssuerMap();
+  const kycProviderBuf = issuerMap[kycProvider.toLowerCase()] ??
     poseidon2Browser([new TextEncoder().encode(kycProvider)]);
   const kycLeaf = poseidon2Browser([poseidon2Browser([kycProviderBuf, credentialSecret])]);
 
-  const issuerLeaves = Object.values(TRUSTED_ISSUERS).map(b => poseidon2Browser([b]));
+  const issuerLeaves = Object.values(issuerMap).map(b => poseidon2Browser([b]));
   const root = merkleRoot(issuerLeaves);
   const expiryTimestamp = credentialTimestamp + 90 * 24 * 60 * 60;
 

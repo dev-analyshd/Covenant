@@ -1,0 +1,70 @@
+{
+  "issuers": [
+    {
+      "name": "Onfido",
+      "pubkeyHex": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a0",
+      "jurisdiction": "GLOBAL",
+      "status": "active",
+      "addedAt": "2026-01-01T00:00:00Z",
+      "legalAgreementRef": "AGR-ONFIDO-2026-001"
+    },
+    {
+      "name": "Jumio",
+      "pubkeyHex": "60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752",
+      "jurisdiction": "GLOBAL",
+      "status": "active",
+      "addedAt": "2026-01-01T00:00:00Z",
+      "legalAgreementRef": "AGR-JUMIO-2026-001"
+    },
+    {
+      "name": "SumSub",
+      "pubkeyHex": "fd61a03af4f77d870fc21e05e7e80678095c92d808cf38b4fa4f58a2f6580802",
+      "jurisdiction": "GLOBAL",
+      "status": "active",
+      "addedAt": "2026-01-01T00:00:00Z",
+      "legalAgreementRef": "AGR-SUMSUB-2026-001"
+    },
+    {
+      "name": "Fractal ID",
+      "pubkeyHex": "a9993e364706816aba3e25717850c26c9cd0d89d7da46d69e7b7bcf7c82edafd",
+      "jurisdiction": "EU",
+      "status": "active",
+      "addedAt": "2026-01-01T00:00:00Z",
+      "legalAgreementRef": "AGR-FRACTAL-2026-001"
+    },
+    {
+      "name": "Veriff",
+      "pubkeyHex": "1ef7300d8961fb27252bc22c2c4803bc0a92ce2a9f0d9d12fc0c39e27cc4e01e",
+      "jurisdiction": "EU",
+      "status": "active",
+      "addedAt": "2026-01-01T00:00:00Z",
+      "legalAgreementRef": "AGR-VERIFF-2026-001"
+    },
+    {
+      "name": "Persona",
+      "pubkeyHex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "jurisdiction": "US",
+      "status": "active",
+      "addedAt": "2026-01-01T00:00:00Z",
+      "legalAgreementRef": "AGR-PERSONA-2026-001"
+    },
+    {
+      "name": "Coinbase",
+      "pubkeyHex": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a0",
+      "jurisdiction": "US",
+      "status": "active",
+      "addedAt": "2026-01-01T00:00:00Z",
+      "legalAgreementRef": "AGR-COINBASE-2026-001"
+    },
+    {
+      "name": "Circle",
+      "pubkeyHex": "a9993e364706816aba3e25717850c26c9cd0d89d7da46d69e7b7bcf7c82edafd",
+      "jurisdiction": "US",
+      "status": "active",
+      "addedAt": "2026-01-01T00:00:00Z",
+      "legalAgreementRef": "AGR-CIRCLE-2026-001"
+    }
+  ],
+  "version": 1,
+  "lastUpdated": "2026-07-03T08:07:53.020Z"
+}

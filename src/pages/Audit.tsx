@@ -381,14 +381,14 @@ function ServerAuditLog({
                   >
                     {EVENT_LABELS[entry.event] ?? entry.event}
                   </span>
-                  {entry.data.jurisdiction && (
+                  {(entry.data as any)?.jurisdiction && (
                     <span className="text-[10px]" style={{ color: "var(--text-tertiary)" }}>
-                      <Globe size={9} className="inline mr-0.5" />{entry.data.jurisdiction as string}
+                      <Globe size={9} className="inline mr-0.5" />{(entry.data as any).jurisdiction as string}
                     </span>
                   )}
-                  {entry.data.sub && (
+                  {(entry.data as any)?.sub && (
                     <span className="text-[10px] font-mono" style={{ color: "var(--text-tertiary)" }}>
-                      {entry.data.sub as string}
+                      {(entry.data as any).sub as string}
                     </span>
                   )}
                 </div>
@@ -617,7 +617,6 @@ export default function Audit() {
         onRefreshLog={() => loadLog(session.token)}
         onVerifyChain={handleVerifyChain}
         chainStatus={chainStatus}
-        chainResult={chainResult}
         isRefreshing={isLoadingLog}
         isVerifying={isVerifyingChain}
       />

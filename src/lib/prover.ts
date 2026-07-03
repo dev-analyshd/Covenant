@@ -17,6 +17,7 @@
 import {
   proveCredentialClientSide,
   proveSettlementClientSide,
+  refreshIssuerMap,
   type ClientWitness,
 } from "./wasm-prover";
 
@@ -99,6 +100,9 @@ function hexToU8(hex: string): Uint8Array {
 
 // ── Client-side credential proving (Phase 1) ──────────────────────────────
 export async function proveCredential(witness: CredentialWitness): Promise<ProofResult> {
+  // Sync issuer list from registry before proving (non-blocking; falls back gracefully)
+  await refreshIssuerMap();
+
   const secretHex = witness.credentialSecret.replace("0x", "").padStart(64, "0");
   const secretBytes = hexToU8("0x" + secretHex);
 

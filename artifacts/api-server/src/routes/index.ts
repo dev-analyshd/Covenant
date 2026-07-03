@@ -6,6 +6,7 @@ import exportRouter from "./export";
 import vaspRouter from "./vasp";
 import demoRouter from "./demo";
 import regulatorRouter from "./regulator";
+import issuerRouter from "./issuer";
 
 const router: IRouter = Router();
 
@@ -16,5 +17,6 @@ router.use(exportRouter);
 router.use(vaspRouter);
 router.use(demoRouter);
 router.use(regulatorRouter);
+router.use(issuerRouter);
 
 export default router;
