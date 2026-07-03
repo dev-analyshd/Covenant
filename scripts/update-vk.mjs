@@ -28,21 +28,29 @@ import { SorobanRpc, TransactionBuilder, Networks, Keypair, Contract, nativeToSc
 
 // ── BN254 G₂ generator (standard, τ=1 VK) ───────────────────────────────────
 // Source: EIP-197 / alt_bn128 spec — these are the canonical BN254 G₂ coordinates.
-// G₂ is defined over Fp2. Each coordinate is encoded as c1‖c0 (Barretenberg convention).
+// G₂ is defined over Fp2. Soroban's bn254 host functions expect each Fp2
+// coordinate encoded as c1‖c0, each component big-endian (verified against
+// soroban-env-host `crypto/bn254.rs::bn254_field_element_deserialize`, which
+// reverses the buffer before handing it to arkworks — see contract comments).
 //
-// G₂.x = (c0, c1):
-//   c0 = 0x198e9393920d483a7260bfb731fb5d25f1aa493335a9e71297e485b7aef312c2
+// Fixed July 3 2026 — the previous version of this file had the c1/c0 labels
+// swapped relative to the concatenation order, which produced the wrong byte
+// sequence despite listing "correct-looking" numbers. Values below are
+// ordered exactly as they must appear on the wire.
+//
+// G₂.x:
 //   c1 = 0x1800deef121f1e76426a00665e5c4479674322d4f75edadd46debd5cd992f6ed
-// G₂.y = (c0, c1):
-//   c0 = 0x090689d0585ff075ec9e99ad690c3395bc4b313370b38ef355acdadcd122975b
+//   c0 = 0x198e9393920d483a7260bfb731fb5d25f1aa493335a9e71297e485b7aef312c2
+// G₂.y:
 //   c1 = 0x12c85ea5db8c6deb4aab71808dcb408fe3d1e7690c43d37b4ce6cc0166fa7daa
+//   c0 = 0x090689d0585ff075ec9e99ad690c3395bc4b313370b38ef355acdadcd122975b
 
-const G2_X_C1 = "198e9393920d483a7260bfb731fb5d25f1aa493335a9e71297e485b7aef312c2";
-const G2_X_C0 = "1800deef121f1e76426a00665e5c4479674322d4f75edadd46debd5cd992f6ed";
-const G2_Y_C1 = "090689d0585ff075ec9e99ad690c3395bc4b313370b38ef355acdadcd122975b";
-const G2_Y_C0 = "12c85ea5db8c6deb4aab71808dcb408fe3d1e7690c43d37b4ce6cc0166fa7daa";
+const G2_X_C1 = "1800deef121f1e76426a00665e5c4479674322d4f75edadd46debd5cd992f6ed";
+const G2_X_C0 = "198e9393920d483a7260bfb731fb5d25f1aa493335a9e71297e485b7aef312c2";
+const G2_Y_C1 = "12c85ea5db8c6deb4aab71808dcb408fe3d1e7690c43d37b4ce6cc0166fa7daa";
+const G2_Y_C0 = "090689d0585ff075ec9e99ad690c3395bc4b313370b38ef355acdadcd122975b";
 
-// 128-byte VK: x.c1 ‖ x.c0 ‖ y.c1 ‖ y.c0 (Barretenberg encoding)
+// 128-byte VK: x.c1 ‖ x.c0 ‖ y.c1 ‖ y.c0
 const VK_BYTES = Buffer.from(G2_X_C1 + G2_X_C0 + G2_Y_C1 + G2_Y_C0, "hex");
 
 if (VK_BYTES.length !== 128) {

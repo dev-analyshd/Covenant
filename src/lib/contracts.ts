@@ -52,14 +52,10 @@ export { DEMO_PUBLIC } from "./constants";
 // ── Contract IDs — read from VITE_ env vars; fall back to testnet deployment ──
 // Override in .env: VITE_CONTRACT_COVENANT_REGISTRY=C... etc.
 export const CONTRACTS = {
-  ultrahonk_verifier:        import.meta.env.VITE_CONTRACT_ULTRAHONK_VERIFIER
-                               ?? "CDDQN3JKIPOBIOCYTXKKXND5MB6GNPC455HVBWU4VZOHNIDJND2CJP73",
-  covenant_registry:         import.meta.env.VITE_CONTRACT_REGISTRY
-                               ?? "CDFXMJBKA6BWKV7ID2AEHBWGCLFO3IQE3KKKV4GGUAKFXFMT47JQJA3S",
-  covenant_settlement:       import.meta.env.VITE_CONTRACT_SETTLEMENT
-                               ?? "CDJFXXIFQFU4433CTYDCHVMRCNSSAIUJ4BIS5NPVINZOKXBJMRZUBTTL",
-  covenant_compliance_bridge: import.meta.env.VITE_CONTRACT_BRIDGE
-                               ?? "CBVUYSPCS3LFGRYXL5634FINKCAG6QYK4KOJOVGDXXZKWTC3EYZ333U7",
+  ultrahonk_verifier:        "CDVF4PIGBB6SGZIBZIT6MQY7D5OSGYZ6RVZXJCEP4MFR5XOKHZT76CDL",
+  covenant_registry:          "CDL6P4DNXZRHZGGCEONCAXV3ASDOJM3OVRVEAQLCJDYZCOQVPA7H3H6Z",
+  covenant_settlement:        "CDD7HNZS43R6JJOIF3CYS52UWCTQY3RAL6U7YA5FKTJTA5OXK7OVELVH",
+  covenant_compliance_bridge: "CCRF6OR5QBAM6U26Z5ZU6XC3QNCTUCHWZ7XR2TB4CBALQUTPXW7I7E6K",
 } as const;
 
 export type ContractIds = typeof CONTRACTS;

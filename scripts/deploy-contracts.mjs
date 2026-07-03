@@ -162,15 +162,19 @@ function addrScVal(pubkey) {
 
 // ── VK: BN254 G₂ generator (τ=1 testnet SRS), 128 bytes big-endian ──────────
 // Matches G2_GEN constant in all four contract sources (8 rows × 16 bytes).
+// Fixed July 3 2026 — previous value here was a corrupted/invalid curve
+// point that failed Soroban's bn254 deserialization. This is the canonical
+// BN254 G2 generator (Ethereum EIP-197 / every other implementation),
+// encoded as x.c1||x.c0||y.c1||y.c0, each component big-endian.
 const G2_GEN_HEX =
-  "198e9393920d483a702613f765021004" +
-  "1602180e1c9281904cb58fa00f1b5735" +
-  "06136ec06b0a52ed37766d537e2af516" +
-  "037e14044cabe462f148f6d74ca0a972" +
+  "1800deef121f1e76426a00665e5c4479" +
+  "674322d4f75edadd46debd5cd992f6ed" +
+  "198e9393920d483a7260bfb731fb5d25" +
+  "f1aa493335a9e71297e485b7aef312c2" +
   "12c85ea5db8c6deb4aab71808dcb408f" +
   "e3d1e7690c43d37b4ce6cc0166fa7daa" +
-  "4cb2a31e35a0c4705e2218f46c3d8912" +
-  "107bd63c2f86a7c282b38efd6c572213";
+  "090689d0585ff075ec9e99ad690c3395" +
+  "bc4b313370b38ef355acdadcd122975b";
 
 function bytesN128(hexStr) {
   const buf = Buffer.from(hexStr.replace(/\s/g, ""), "hex");
@@ -178,14 +182,14 @@ function bytesN128(hexStr) {
   return xdr.ScVal.scvBytes(buf);
 }
 
-// SHA-256("covenant_v3.0_issuer_root") — initial issuer Merkle root
+// SHA-256("covenant_v3.1_issuer_root") — initial issuer Merkle root
 const ISSUER_ROOT_HEX = createHash("sha256")
-  .update("covenant_v3.0_initial_issuer_root")
+  .update("covenant_v3.1_initial_issuer_root")
   .digest("hex");
 
-// SHA-256("covenant_v3.0_sanction_root") — initial sanction list root
+// SHA-256("covenant_v3.1_sanction_root") — initial sanction list root
 const SANCTION_ROOT_HEX = createHash("sha256")
-  .update("covenant_v3.0_initial_sanction_root")
+  .update("covenant_v3.1_initial_sanction_root")
   .digest("hex");
 
 // ── Main ─────────────────────────────────────────────────────────────────────
@@ -221,10 +225,10 @@ async function main() {
   console.log("\n── STEP 2: Create Contract Instances ────────────────────────────────\n");
 
   // Use deterministic salts derived from contract name + version (v3.0 = fresh addresses)
-  const verifierSalt   = createHash("sha256").update("ultrahonk_verifier_v3.0").digest();
-  const registrySalt   = createHash("sha256").update("covenant_registry_v3.0").digest();
-  const settlementSalt = createHash("sha256").update("covenant_settlement_v3.0").digest();
-  const bridgeSalt     = createHash("sha256").update("covenant_compliance_bridge_v3.0").digest();
+  const verifierSalt   = createHash("sha256").update("ultrahonk_verifier_v3.1").digest();
+  const registrySalt   = createHash("sha256").update("covenant_registry_v3.1").digest();
+  const settlementSalt = createHash("sha256").update("covenant_settlement_v3.1").digest();
+  const bridgeSalt     = createHash("sha256").update("covenant_compliance_bridge_v3.1").digest();
 
   const verifierId   = await createContract("ultrahonk_verifier",        verifierHash,   verifierSalt);
   const registryId   = await createContract("covenant_registry",          registryHash,   registrySalt);
@@ -346,7 +350,7 @@ async function main() {
   console.log(` CovenantSettlement:        ${ids.covenant_settlement}`);
   console.log(` ComplianceBridge:          ${ids.covenant_compliance_bridge}`);
   console.log("=".repeat(70));
-  console.log(` VK (SHA-256 commitment):   ${VK_HEX}`);
+  console.log(` VK G2 generator (hex):     ${G2_GEN_HEX}`);
   console.log(` Issuer root:               ${ISSUER_ROOT_HEX}`);
   console.log(` Sanction root:             ${SANCTION_ROOT_HEX}`);
   console.log("=".repeat(70));

@@ -27,16 +27,20 @@ const IDS = {
   covenant_compliance_bridge:"CBVUYSPCS3LFGRYXL5634FINKCAG6QYK4KOJOVGDXXZKWTC3EYZ333U7",
 };
 
-// ── VK: BN254 G₂ generator (128 bytes, matching G2_GEN in contract source) ──
+// ── VK: canonical BN254 G₂ generator (128 bytes, matching G2_GEN in contract
+// source). Fixed July 3 2026 — the previous constant here was a corrupted
+// value that failed Soroban's bn254 deserialization; this is the real
+// generator (Ethereum EIP-197 / every other BN254 implementation), encoded
+// as x.c1||x.c0||y.c1||y.c0, each component big-endian.
 const G2_GEN_HEX =
-  "198e9393920d483a702613f765021004" +
-  "1602180e1c9281904cb58fa00f1b5735" +
-  "06136ec06b0a52ed37766d537e2af516" +
-  "037e14044cabe462f148f6d74ca0a972" +
+  "1800deef121f1e76426a00665e5c4479" +
+  "674322d4f75edadd46debd5cd992f6ed" +
+  "198e9393920d483a7260bfb731fb5d25" +
+  "f1aa493335a9e71297e485b7aef312c2" +
   "12c85ea5db8c6deb4aab71808dcb408f" +
   "e3d1e7690c43d37b4ce6cc0166fa7daa" +
-  "4cb2a31e35a0c4705e2218f46c3d8912" +
-  "107bd63c2f86a7c282b38efd6c572213";
+  "090689d0585ff075ec9e99ad690c3395" +
+  "bc4b313370b38ef355acdadcd122975b";
 
 function bytesN128(hexStr) {
   const buf = Buffer.from(hexStr.replace(/\s/g, ""), "hex");
