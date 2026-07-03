@@ -81,6 +81,21 @@ export default defineConfig({
       "/api": {
         target: `http://localhost:${process.env.API_PORT ?? 21116}`,
         changeOrigin: true,
+        configure: (proxy) => {
+          // Inject the server-side "caller" API key for first-party frontend
+          // requests so end users (institutions issuing credentials, running
+          // settlements, using the ASP) never need to know or type a key.
+          // Regulator/admin flows send their own key explicitly in the
+          // Authorization header from the UI (Audit portal, governance
+          // panel) — we must NOT override an Authorization header the
+          // client already set, or those flows would break.
+          proxy.on("proxyReq", (proxyReq, req) => {
+            const apiKey = process.env.API_KEY;
+            if (apiKey && !req.headers.authorization) {
+              proxyReq.setHeader("Authorization", `Bearer ${apiKey}`);
+            }
+          });
+        },
       },
     },
   },

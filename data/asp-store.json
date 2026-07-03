@@ -71,6 +71,18 @@
       "travelRuleCompleted": true,
       "vasp": "Kraken",
       "proofHash": "586f8ea4ddbb9e1a408ee6be9cffa214f2c0e4bb4db8606d9f48566426a745e0"
+    },
+    {
+      "id": "ASP-60CE1642378B4DB4",
+      "commitmentHash": "1170bec8917e5b0c9be7019655963193b6d316a24afb8267a434991fe0a53844",
+      "asset": "USDC",
+      "amountBand": "0–1K",
+      "privacySetSize": 7,
+      "timestamp": "2026-07-03T12:53:22.463Z",
+      "travelRuleRequired": false,
+      "travelRuleCompleted": true,
+      "vasp": "self",
+      "proofHash": "21e1e11b6aa54bb2d9d2e682ebb9f9c6d7aef561f6dce55f2eb72c68b5892cc1"
     }
   ],
   "withdrawals": [
