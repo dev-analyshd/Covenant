@@ -43,7 +43,10 @@ export const MAINNET_NETWORK = Networks.PUBLIC;
 export const soroban = new StellarRpc.Server(RPC_URL);
 
 // ── Demo account public key ───────────────────────────────────────────────────
-// Single source of truth lives in src/lib/constants.ts — import from there.
+// Single source of truth lives in src/lib/constants.ts — import AND re-export.
+// The import is required so DEMO_PUBLIC is available as a local variable within
+// this module (resolveAssetContractId, buildSorobanTx, etc.).
+import { DEMO_PUBLIC } from "./constants";
 export { DEMO_PUBLIC } from "./constants";
 
 // ── Contract IDs — read from VITE_ env vars; fall back to testnet deployment ──
