@@ -1,0 +1,82 @@
+services:
+  - type: web
+    name: covenant
+    runtime: node
+    region: oregon
+
+    buildCommand: >-
+      npm install -g pnpm &&
+      pnpm install &&
+      cd artifacts/api-server && pnpm install && pnpm run build && cd ../.. &&
+      PORT=5000 BASE_PATH=/ pnpm run build
+
+    startCommand: node --enable-source-maps artifacts/api-server/dist/index.mjs
+
+    healthCheckPath: /api/health
+
+    envVars:
+      # ── Runtime ────────────────────────────────────────────────────────────
+      - key: NODE_ENV
+        value: production
+
+      # PORT is injected automatically by Render — do not set it here.
+
+      # ── Required secrets (set in Render dashboard → Environment) ───────────
+      - key: STELLAR_SECRET
+        sync: false          # testnet demo signing key — set in Render dashboard
+
+      - key: CORS_ORIGIN
+        sync: false          # e.g. https://covenant.onrender.com
+
+      - key: API_KEY
+        sync: false          # random 32-byte hex — openssl rand -hex 32
+
+      - key: ADMIN_API_KEY
+        sync: false          # random 32-byte hex — openssl rand -hex 32
+
+      - key: REGULATOR_API_KEY
+        sync: false          # random 32-byte hex — openssl rand -hex 32
+
+      # ── Data paths (ephemeral on free plan; use a Render Disk on paid) ─────
+      - key: CREDENTIAL_STORE_PATH
+        value: ./data/credentials.json
+
+      - key: AUDIT_LOG_PATH
+        value: ./data/audit.log
+
+      - key: ASP_STORE_PATH
+        value: ./data/asp-store.json
+
+      # ── Rate limiting ──────────────────────────────────────────────────────
+      - key: PROVE_RATE_LIMIT
+        value: "10"
+
+      # ── Stellar network (build-time — baked into the frontend bundle) ──────
+      - key: VITE_STELLAR_NETWORK
+        value: testnet
+
+      # ── Contract IDs (hardcoded fallbacks exist; override only if redeployed)
+      - key: VITE_CONTRACT_ULTRAHONK_VERIFIER
+        value: CAURSBIA5JVEZTRDN2OATBLMQUUTNEDFKJUDHUB5KBDKF3JCGCT67VYW
+
+      - key: VITE_CONTRACT_REGISTRY
+        value: CDGVCDVWUZSCO4AIE34RVOEV7GUMZYGS7WN7PIJMZF5GN3K7WI3NZ7NJ
+
+      - key: VITE_CONTRACT_SETTLEMENT
+        value: CCDELZD24MZDQY4U7IA6MR5PLQVQXMVVAG4RX6RHWTD57U7YRH42VF35
+
+      - key: VITE_CONTRACT_BRIDGE
+        value: CCHOTPRBSC52QENAQ7KTZN6BMYZG4JD3JOZ7GXPUVIA5X2LVF6QT3JP2
+
+      # ── VASP shared secrets (optional — only needed for Travel Rule exchange)
+      - key: VASP_SECRET_MERIDIAN
+        sync: false
+
+      - key: VASP_SECRET_ATLAS
+        sync: false
+
+      - key: VASP_SECRET_PACIFIC
+        sync: false
+
+      - key: VASP_SECRET_NORDEX
+        sync: false
