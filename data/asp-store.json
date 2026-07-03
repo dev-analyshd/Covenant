@@ -1,0 +1,122 @@
+{
+  "deposits": [
+    {
+      "id": "ASP-CA2606FC09BB556D",
+      "commitmentHash": "095996da4671347f7d9c4f2bc607cffe4c54b2819df804a5ae5cddeefefaf23e",
+      "asset": "USDC",
+      "amountBand": "0–1K",
+      "privacySetSize": 1,
+      "timestamp": "2026-07-03T12:07:33.834Z",
+      "travelRuleRequired": false,
+      "travelRuleCompleted": true,
+      "vasp": "Self / Retail",
+      "proofHash": "f97767013a10adfd702fea576f7c6820db8a8e1a42026e54e0d11f9e92b30b9b"
+    },
+    {
+      "id": "ASP-B4194443D6F3B96F",
+      "commitmentHash": "095996da4671347f7d9c4f2bc607cffe4c54b2819df804a5ae5cddeefefaf23e",
+      "asset": "EURC",
+      "amountBand": "0–1K",
+      "privacySetSize": 2,
+      "timestamp": "2026-07-03T12:07:33.939Z",
+      "travelRuleRequired": false,
+      "travelRuleCompleted": true,
+      "vasp": "Coinbase",
+      "proofHash": "49f660287e929c9cea636f61a110c7dccf7fcce3294d2fba52da7f108b8b3b7d"
+    },
+    {
+      "id": "ASP-29425AA4633F0E3E",
+      "commitmentHash": "095996da4671347f7d9c4f2bc607cffe4c54b2819df804a5ae5cddeefefaf23e",
+      "asset": "PYUSD",
+      "amountBand": "0–1K",
+      "privacySetSize": 3,
+      "timestamp": "2026-07-03T12:07:34.043Z",
+      "travelRuleRequired": false,
+      "travelRuleCompleted": true,
+      "vasp": "Kraken",
+      "proofHash": "bbbc7c0cd58dbc80b9e5c54083cb1b487d3cb957004caca08e3dbaecb1440ac0"
+    },
+    {
+      "id": "ASP-F1C531838182A3B3",
+      "commitmentHash": "19b7aeca0676d8ea33663a2290de68cbd512905bae0fdb0c8b4c33afe5b83e14",
+      "asset": "USDC",
+      "amountBand": "0–1K",
+      "privacySetSize": 4,
+      "timestamp": "2026-07-03T12:10:59.815Z",
+      "travelRuleRequired": false,
+      "travelRuleCompleted": true,
+      "vasp": "Self / Retail",
+      "proofHash": "9891ff1090c1121e688ddd1dfa300e30872fc21595929e035dbad877fbd52d67"
+    },
+    {
+      "id": "ASP-1F8C64F16D5AFDA3",
+      "commitmentHash": "19b7aeca0676d8ea33663a2290de68cbd512905bae0fdb0c8b4c33afe5b83e14",
+      "asset": "EURC",
+      "amountBand": "0–1K",
+      "privacySetSize": 5,
+      "timestamp": "2026-07-03T12:10:59.922Z",
+      "travelRuleRequired": false,
+      "travelRuleCompleted": true,
+      "vasp": "Coinbase",
+      "proofHash": "eb5873993f9908ba4dbeca89e6d5391f11ac81ec0a02be0e05df97c5359555b7"
+    },
+    {
+      "id": "ASP-660A6E0BECF920B3",
+      "commitmentHash": "19b7aeca0676d8ea33663a2290de68cbd512905bae0fdb0c8b4c33afe5b83e14",
+      "asset": "PYUSD",
+      "amountBand": "0–1K",
+      "privacySetSize": 6,
+      "timestamp": "2026-07-03T12:11:00.027Z",
+      "travelRuleRequired": false,
+      "travelRuleCompleted": true,
+      "vasp": "Kraken",
+      "proofHash": "586f8ea4ddbb9e1a408ee6be9cffa214f2c0e4bb4db8606d9f48566426a745e0"
+    }
+  ],
+  "withdrawals": [
+    {
+      "id": "WDR-24A126DDBB9A8069",
+      "depositId": "ASP-CA2606FC09BB556D",
+      "membershipProof": "21484e79aa653dca4d307926629a21460e950b9dc52dfd8d785d60b4aeede646",
+      "asset": "USDC",
+      "amountBand": "0–1K",
+      "timestamp": "2026-07-03T12:07:34.151Z",
+      "recipientVasp": "Coinbase",
+      "travelRuleExchange": false,
+      "privacySetSize": 1
+    },
+    {
+      "id": "WDR-6EBC981DC6035B4B",
+      "depositId": "ASP-B4194443D6F3B96F",
+      "membershipProof": "15fab37a793c52648322f4a5fa1eaad3290f049823453dab86bf3342d07e399b",
+      "asset": "USDC",
+      "amountBand": "0–1K",
+      "timestamp": "2026-07-03T12:07:34.256Z",
+      "recipientVasp": "Coinbase",
+      "travelRuleExchange": false,
+      "privacySetSize": 2
+    },
+    {
+      "id": "WDR-6CDA5AC74DDC250E",
+      "depositId": "ASP-F1C531838182A3B3",
+      "membershipProof": "16d8449774fe858694bfd7ddc4cc656cccaaac0940e607dc7c65f6e77dd57ca4",
+      "asset": "USDC",
+      "amountBand": "0–1K",
+      "timestamp": "2026-07-03T12:11:00.133Z",
+      "recipientVasp": "Coinbase",
+      "travelRuleExchange": false,
+      "privacySetSize": 4
+    },
+    {
+      "id": "WDR-794B0F0820FEC38C",
+      "depositId": "ASP-1F8C64F16D5AFDA3",
+      "membershipProof": "1525af6aebba780ed69b8d1055b23f67d8c3403c50877ca12acc8b8205fd9da6",
+      "asset": "USDC",
+      "amountBand": "0–1K",
+      "timestamp": "2026-07-03T12:11:00.237Z",
+      "recipientVasp": "Coinbase",
+      "travelRuleExchange": false,
+      "privacySetSize": 5
+    }
+  ]
+}

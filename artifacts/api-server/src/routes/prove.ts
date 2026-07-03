@@ -366,7 +366,7 @@ router.post("/prove/credential", requireApiKey, async (req, res) => {
     // ZERO cryptographic security. Never use τ=1 proofs on mainnet.
     res.setHeader(
       "X-SRS-Warning",
-      "testnet-tau1: proofs are not cryptographically binding; τ=1 SRS requires real trusted setup for production"
+      "testnet-tau1: proofs are not cryptographically binding; tau=1 SRS requires real trusted setup for production"
     );
 
     return res.json({
@@ -476,7 +476,7 @@ router.post("/prove/settlement", requireApiKey, async (req, res) => {
 
     res.setHeader(
       "X-SRS-Warning",
-      "testnet-tau1: proofs are not cryptographically binding; τ=1 SRS requires real trusted setup for production"
+      "testnet-tau1: proofs are not cryptographically binding; tau=1 SRS requires real trusted setup for production"
     );
 
     return res.json({
