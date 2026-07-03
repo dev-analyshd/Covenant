@@ -128,11 +128,24 @@ router.post("/asp/deposit", requireApiKey, async (req, res) => {
       vasp = "Self",
     } = req.body;
 
-    if (!asset || usdAmount === undefined || !nullifier) {
-      return res.status(400).json({ error: "asset, usdAmount, nullifier required" });
+    const ALLOWED_ASSETS = new Set(["USDC", "EURC", "PYUSD", "XLM"]);
+    if (!asset || !ALLOWED_ASSETS.has(String(asset))) {
+      return res.status(400).json({ error: `asset required; must be one of: ${[...ALLOWED_ASSETS].join(", ")}` });
     }
-
+    if (usdAmount === undefined || usdAmount === null) {
+      return res.status(400).json({ error: "usdAmount required" });
+    }
     const amount = Number(usdAmount);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 1_000_000_000) {
+      return res.status(400).json({ error: "usdAmount must be a positive finite number ≤ 1,000,000,000" });
+    }
+    if (!nullifier) {
+      return res.status(400).json({ error: "nullifier required (hex string from compliance credential)" });
+    }
+    // Nullifier must be valid hex, 1–64 chars (32 bytes after decode)
+    if (!/^(0x)?[0-9a-fA-F]{1,64}$/.test(String(nullifier))) {
+      return res.status(400).json({ error: "nullifier must be a hex string up to 64 characters (32 bytes)" });
+    }
     const travelRuleRequired = amount >= 1000;
 
     // Commitment: poseidon2(domain_tag, nullifier_bytes || asset_bytes)

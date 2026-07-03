@@ -56,7 +56,13 @@ export function requireApiKey(req: Request, res: Response, next: NextFunction): 
 export function requireAdminKey(req: Request, res: Response, next: NextFunction): void {
   const adminKey = process.env.ADMIN_API_KEY;
   if (!adminKey) {
-    res.status(503).json({ error: "Admin operations unavailable — ADMIN_API_KEY not configured" });
+    const devBypass = process.env.NODE_ENV !== "production" && process.env.ALLOW_DEV_AUTH_BYPASS === "true";
+    if (!devBypass) {
+      res.status(503).json({ error: "Admin operations unavailable — ADMIN_API_KEY not configured (set ALLOW_DEV_AUTH_BYPASS=true for demo mode)" });
+      return;
+    }
+    auditLog("admin_dev_bypass", { ip: req.ip, path: req.path });
+    next();
     return;
   }
   const provided = extractBearer(req);
@@ -75,7 +81,14 @@ export function requireAdminKey(req: Request, res: Response, next: NextFunction)
 export function requireRegulatorKey(req: Request, res: Response, next: NextFunction): void {
   const regulatorKey = process.env.REGULATOR_API_KEY;
   if (!regulatorKey) {
-    res.status(503).json({ error: "Regulator access unavailable — REGULATOR_API_KEY not configured" });
+    const devBypass = process.env.NODE_ENV !== "production" && process.env.ALLOW_DEV_AUTH_BYPASS === "true";
+    if (!devBypass) {
+      res.status(503).json({ error: "Regulator access unavailable — REGULATOR_API_KEY not configured (set ALLOW_DEV_AUTH_BYPASS=true for demo mode)" });
+      return;
+    }
+    // Dev mode: skip key check, always audit-log the bypass
+    auditLog("regulator_dev_bypass", { ip: req.ip, path: req.path });
+    next();
     return;
   }
   const provided = extractBearer(req);

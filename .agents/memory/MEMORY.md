@@ -12,3 +12,4 @@
 - [Covenant Horizon SDK gotchas](covenant-horizon-sdk-gotchas.md) — Horizon `ledger` field is a link-follow function not the value (use `ledger_attr`); never query Horizon with an ephemeral unfunded keypair.
 - [Covenant issuer registry](covenant-issuer-registry.md) — Disk-backed KYC issuer registry (Poseidon2 Merkle tree); wasm-prover.ts calls refreshIssuerMap() before proving; legacy /api/issuer-root preserved; updateIssuerRoot() takes exactly 1 arg.
 - [Covenant checklist triage](covenant-checklist-triage.md) — generic readiness checklists mostly already satisfied here; the real bug pattern to hunt for is a guard/flag defined but never actually checked at any call site.
+- [Covenant auth dev bypass](covenant-auth-devbypass.md) — ALLOW_DEV_AUTH_BYPASS=true + non-production enables all 3 auth levels; set in shared env for demo/judge access.

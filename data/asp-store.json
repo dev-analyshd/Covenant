@@ -83,6 +83,30 @@
       "travelRuleCompleted": true,
       "vasp": "self",
       "proofHash": "21e1e11b6aa54bb2d9d2e682ebb9f9c6d7aef561f6dce55f2eb72c68b5892cc1"
+    },
+    {
+      "id": "ASP-35D3198381086B0C",
+      "commitmentHash": "047d0a49e10c6bcda9797742c189f410eb996d26c3593edf085dbb0ac206c7f7",
+      "asset": "USDC",
+      "amountBand": "1K–10K",
+      "privacySetSize": 8,
+      "timestamp": "2026-07-03T13:27:29.798Z",
+      "travelRuleRequired": true,
+      "travelRuleCompleted": false,
+      "vasp": "meridian-bank",
+      "proofHash": "ef0f240458114e47039e14d888f9085f070c8d4a650cf6a2b72a37a1f928deb2"
+    },
+    {
+      "id": "ASP-7F789D56C0F95867",
+      "commitmentHash": "1e9ce264a1c03a09c542885f575c6f4993826c08a97d603ed1177e249ed91553",
+      "asset": "USDC",
+      "amountBand": "1K–10K",
+      "privacySetSize": 9,
+      "timestamp": "2026-07-03T13:31:21.045Z",
+      "travelRuleRequired": true,
+      "travelRuleCompleted": false,
+      "vasp": "meridian-bank",
+      "proofHash": "0af9abf8c52fd882ac44461186d18071cc54bb77bbd585fc11937689fedef76e"
     }
   ],
   "withdrawals": [
