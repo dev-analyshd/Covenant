@@ -1,7 +1,7 @@
 import { Link, useLocation } from "wouter";
 import {
   LayoutDashboard, Shield, FileBadge, Send, ArrowLeftRight,
-  ScrollText, Settings, HelpCircle, ChevronLeft, ChevronRight, Cpu, Eye,
+  ScrollText, Settings, HelpCircle, ChevronLeft, ChevronRight, Cpu, Eye, Users,
 } from "lucide-react";
 import { useAppStore } from "../../lib/appStore";
 import { useCovenantStore } from "../../lib/store";
@@ -18,6 +18,7 @@ const NAV_SECTIONS = [
       { icon: FileBadge, label: "Credentials", path: "/credentials" },
       { icon: Send, label: "Settlements", path: "/settlements" },
       { icon: ArrowLeftRight, label: "Bridge", path: "/bridge" },
+      { icon: Users, label: "ASP", path: "/asp" },
     ],
   },
   {

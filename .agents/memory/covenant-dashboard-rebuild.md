@@ -54,7 +54,9 @@ server: {
 }
 ```
 
-## Routes as of July 2 2026
+## Routes as of July 3 2026
 
-9 routes: `/`, `/treasury`, `/credentials`, `/settlements`, `/bridge`, `/audit`, `/explorer` (ZK Explorer), `/settings`, `/support`
+10 routes: `/`, `/treasury`, `/credentials`, `/settlements`, `/bridge`, `/asp`, `/audit`, `/explorer` (ZK Explorer), `/settings`, `/support`
 Sidebar paths match exactly — `/explorer` not `/zk-explorer`.
+
+**Gotcha found July 3 2026:** `ASPPanel.tsx` (full FATF Travel Rule / privacy pool component, with real backend routes) existed and was fully built but had NO page wrapper, NO route in `App.tsx`, and NO sidebar nav entry — it was completely unreachable from the UI despite being documented in replit.md as a core `/asp` panel. A built component with a working backend can still be a 100% dead, invisible feature if nobody wires up routing/nav. When auditing a router-based app for completeness, always diff the full component/page inventory against `App.tsx` routes AND the sidebar nav list — don't just click through the nav, since the nav itself can be the thing missing an entry.

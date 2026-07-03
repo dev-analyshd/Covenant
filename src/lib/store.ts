@@ -3,12 +3,13 @@ import {
   StellarAccount,
   StellarTransaction,
   NetworkStats,
-  COVENANT_PUBLIC,
   fetchAccount,
   fetchTransactions,
   fetchNetworkStats,
   fetchOperations,
+  getDemoPubKey,
 } from "./stellar";
+import { useWalletStore } from "./walletStore";
 
 export interface CredentialRecord {
   id: string;
@@ -143,11 +144,17 @@ export const useCovenantStore = create<CovenantState>((set, get) => ({
   refresh: async () => {
     set({ loading: true, error: null });
     try {
+      // Resolve the account to actually query: the connected wallet address if
+      // present, otherwise the real server-held demo account public key.
+      // COVENANT_KEYPAIR (COVENANT_PUBLIC) is an ephemeral random key with no
+      // on-chain presence — it must never be used to load account state.
+      const walletAddress = useWalletStore.getState().address;
+      const queryAddress = walletAddress ?? (await getDemoPubKey());
       const [account, transactions, networkStats, operations] = await Promise.all([
-        fetchAccount(COVENANT_PUBLIC),
-        fetchTransactions(COVENANT_PUBLIC, 20),
+        fetchAccount(queryAddress),
+        fetchTransactions(queryAddress, 20),
         fetchNetworkStats(),
-        fetchOperations(COVENANT_PUBLIC, 30),
+        fetchOperations(queryAddress, 30),
       ]);
       set({
         account,

@@ -19,9 +19,19 @@ import {
 } from "@stellar/stellar-sdk";
 import { useWalletStore } from "./walletStore";
 
+// Network is selected via VITE_STELLAR_NETWORK ("testnet" | "mainnet"), the same
+// switch used in contracts.ts — keep both files in sync when flipping to mainnet.
+const IS_MAINNET = import.meta.env.VITE_STELLAR_NETWORK === "mainnet";
+
 export const TESTNET_HORIZON = "https://horizon-testnet.stellar.org";
+export const MAINNET_HORIZON = "https://horizon.stellar.org";
+export const HORIZON_URL = IS_MAINNET ? MAINNET_HORIZON : TESTNET_HORIZON;
+
 export const TESTNET_RPC = "https://soroban-testnet.stellar.org";
-export const NETWORK_PASSPHRASE = Networks.TESTNET;
+export const MAINNET_RPC = "https://soroban-mainnet.stellar.org";
+export const RPC_URL = IS_MAINNET ? MAINNET_RPC : TESTNET_RPC;
+
+export const NETWORK_PASSPHRASE = IS_MAINNET ? Networks.PUBLIC : Networks.TESTNET;
 
 // COVENANT_KEYPAIR is an ephemeral key used ONLY for on-chain lookups (public key only).
 // No secret ever enters the browser bundle.
@@ -35,7 +45,7 @@ export const NETWORK_PASSPHRASE = Networks.TESTNET;
 export const COVENANT_KEYPAIR = Keypair.random(); // ephemeral — no secret in bundle
 export const COVENANT_PUBLIC = COVENANT_KEYPAIR.publicKey();
 
-export const server = new Horizon.Server(TESTNET_HORIZON);
+export const server = new Horizon.Server(HORIZON_URL);
 
 export interface StellarAccount {
   id: string;
@@ -61,6 +71,11 @@ export interface StellarTransaction {
   memo_type: string;
   memo?: string;
   successful: boolean;
+  // NOTE: the raw Horizon SDK record's `ledger` field is an async link-follow
+  // function (CallFunction<LedgerRecord>), not the sequence number — using it
+  // directly stringifies the function body. The real sequence lives in
+  // `ledger_attr`. fetchTransactions() below remaps this so callers always
+  // get a plain number here.
   ledger: number;
 }
 
@@ -92,7 +107,13 @@ export async function fetchTransactions(
   limit = 20
 ): Promise<StellarTransaction[]> {
   const txs = await server.transactions().forAccount(publicKey).limit(limit).order("desc").call();
-  return txs.records as unknown as StellarTransaction[];
+  // Horizon SDK records expose `ledger` as an async link-follow function and
+  // put the actual sequence number in `ledger_attr` — remap here so every
+  // consumer of StellarTransaction gets a plain number, never a function.
+  return txs.records.map((r: any) => ({
+    ...r,
+    ledger: r.ledger_attr ?? r.ledger,
+  })) as unknown as StellarTransaction[];
 }
 
 export async function fetchNetworkStats(): Promise<NetworkStats> {
@@ -187,7 +208,7 @@ export async function submitTx(tx: any) {
 // The secret lives only on the server; the frontend only needs the public key
 // to load the account sequence number for tx construction.
 let _demoPubKey: string | null = null;
-async function getDemoPubKey(): Promise<string> {
+export async function getDemoPubKey(): Promise<string> {
   if (_demoPubKey) return _demoPubKey;
   try {
     const resp = await fetch("/api/demo/pubkey");

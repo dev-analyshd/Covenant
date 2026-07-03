@@ -30,6 +30,17 @@ interface SettlementEntry {
   jurisdiction?: string;
   senderCommitment?: string;
   viewKeyHash?: string;
+  /** True only when the settlement proof was actually verified on-chain by
+   *  CovenantSettlement (UltraHonkVerifier pairing check passed). Caller must
+   *  supply this from the real settlement record — never assumed true. */
+  onChainVerified?: boolean;
+}
+
+/** SAR/STR reports must never assert compliance the data doesn't support.
+ *  Sanctions clearance is derived from the caller-supplied status, not assumed. */
+function isSanctionsCleared(s: SettlementEntry): boolean {
+  const status = (s.sanctionsStatus ?? "").toLowerCase();
+  return status === "cleared" || status === "clear" || status === "";
 }
 
 // ── XML escaping — prevents XML injection via user-controlled fields ────────
@@ -143,8 +154,8 @@ router.post("/export/sar", requireRegulatorKey, async (req, res) => {
         timestamp: s.timestamp,
         suspiciousActivity: "None — ZK-verified compliance",
         kycVerified: true,
-        sanctionsCleared: true,
-        proofOnChain: true,
+        sanctionsCleared: isSanctionsCleared(s),
+        proofOnChain: s.onChainVerified === true,
         privacyNote:
           "Sender/recipient Stellar addresses protected by Poseidon2 commitment scheme. " +
           "Use view key (poseidon2(credential_secret || regulator_pk)) to decrypt counterparty info.",

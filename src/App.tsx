@@ -10,6 +10,7 @@ import Audit from "./pages/Audit";
 import Settings from "./pages/Settings";
 import ZKExplorer from "./pages/ZKExplorer";
 import Support from "./pages/Support";
+import ASP from "./pages/ASP";
 
 export default function App() {
   return (
@@ -21,6 +22,7 @@ export default function App() {
           <Route path="/credentials" component={Credentials} />
           <Route path="/settlements" component={Settlements} />
           <Route path="/bridge" component={Bridge} />
+          <Route path="/asp" component={ASP} />
           <Route path="/audit" component={Audit} />
           <Route path="/explorer" component={ZKExplorer} />
           <Route path="/settings" component={Settings} />

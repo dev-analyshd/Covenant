@@ -26,9 +26,17 @@ import { useWalletStore, activeAddress } from "./walletStore";
 const { Api: RpcApi } = StellarRpc;
 
 // ── Network config ──────────────────────────────────────────────────────────
-export const RPC_URL = "https://soroban-testnet.stellar.org";
+// Network is selected via VITE_STELLAR_NETWORK ("testnet" | "mainnet"), defaulting
+// to testnet. This is the single switch that must be flipped for a mainnet
+// deployment — RPC endpoint, network passphrase, and Horizon URL (see stellar.ts)
+// all derive from it. NEVER hardcode network selection elsewhere.
+export const IS_MAINNET = import.meta.env.VITE_STELLAR_NETWORK === "mainnet";
+
+export const TESTNET_RPC_URL = "https://soroban-testnet.stellar.org";
 export const MAINNET_RPC_URL = "https://soroban-mainnet.stellar.org";
-export const NETWORK = Networks.TESTNET;
+export const RPC_URL = IS_MAINNET ? MAINNET_RPC_URL : TESTNET_RPC_URL;
+export const NETWORK = IS_MAINNET ? Networks.PUBLIC : Networks.TESTNET;
+/** @deprecated kept for backward compatibility — use NETWORK with IS_MAINNET=true instead */
 export const MAINNET_NETWORK = Networks.PUBLIC;
 
 // ── Soroban RPC server ───────────────────────────────────────────────────────

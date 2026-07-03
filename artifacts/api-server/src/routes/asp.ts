@@ -17,9 +17,12 @@
 
 import { Router } from "express";
 import crypto from "crypto";
+import fs from "fs";
+import path from "path";
 import { poseidon2 } from "../lib/poseidon2.js";
 import { requireRegulatorKey, requireApiKey } from "../middleware/auth.js";
 import { auditLog } from "../lib/auditLog.js";
+import { logger } from "../lib/logger.js";
 
 const router = Router();
 
@@ -27,7 +30,14 @@ const router = Router();
 // If the set has fewer than MIN_SET_SIZE entries, stats are suppressed.
 const MIN_SET_SIZE = 5;
 
-// ── In-memory ASP state (production: Soroban persistent storage) ─────────────
+// ── Disk-backed ASP state ────────────────────────────────────────────────────
+// Deposits/withdrawals survive server restarts via a file-backed JSON store
+// (same pattern as credentialStore.ts / replayStore.ts). Production upgrade:
+// migrate to Soroban persistent contract storage so the privacy set itself is
+// verifiable on-chain rather than trusted from a single API server.
+const ASP_STORE_PATH = process.env.ASP_STORE_PATH
+  ?? path.join(process.cwd(), "data", "asp-store.json");
+
 interface ASPDeposit {
   id: string;
   commitmentHash: string;        // poseidon2(amount || asset || nullifier)
@@ -53,8 +63,35 @@ interface ASPWithdrawal {
   privacySetSize: number;
 }
 
-const aspDeposits: ASPDeposit[] = [];
-const aspWithdrawals: ASPWithdrawal[] = [];
+let aspDeposits: ASPDeposit[] = [];
+let aspWithdrawals: ASPWithdrawal[] = [];
+
+// ── Load from disk on startup ────────────────────────────────────────────────
+try {
+  fs.mkdirSync(path.dirname(ASP_STORE_PATH), { recursive: true });
+  if (fs.existsSync(ASP_STORE_PATH)) {
+    const raw = fs.readFileSync(ASP_STORE_PATH, "utf8");
+    const parsed = JSON.parse(raw) as { deposits?: ASPDeposit[]; withdrawals?: ASPWithdrawal[] };
+    aspDeposits = Array.isArray(parsed.deposits) ? parsed.deposits : [];
+    aspWithdrawals = Array.isArray(parsed.withdrawals) ? parsed.withdrawals : [];
+    logger.info({ deposits: aspDeposits.length, withdrawals: aspWithdrawals.length, path: ASP_STORE_PATH },
+      "ASP privacy-set store loaded from disk");
+  }
+} catch (err) {
+  logger.warn({ err }, "Could not load ASP store from disk — starting fresh");
+}
+
+// ── Atomic persist (write-to-tmp + rename) ───────────────────────────────────
+function persistAspStore(): void {
+  const tmp = ASP_STORE_PATH + ".tmp";
+  try {
+    fs.writeFileSync(tmp, JSON.stringify({ deposits: aspDeposits, withdrawals: aspWithdrawals }, null, 2), "utf8");
+    fs.renameSync(tmp, ASP_STORE_PATH);
+  } catch (err) {
+    logger.error({ err }, "ASP store disk write failed");
+    try { fs.unlinkSync(tmp); } catch { /* ignore */ }
+  }
+}
 
 // ── Amount banding (hides exact amounts, maintains compliance bands) ──────────
 function bandAmount(usdAmount: number): string {
@@ -122,6 +159,7 @@ router.post("/asp/deposit", requireApiKey, async (req, res) => {
     };
 
     aspDeposits.push(deposit);
+    persistAspStore();
 
     return res.json({
       success: true,
@@ -197,6 +235,7 @@ router.post("/asp/withdraw", requireApiKey, async (req, res) => {
     if (travelRuleRequired && travelRuleToken) {
       deposit.travelRuleCompleted = true;
     }
+    persistAspStore();
 
     return res.json({
       success: true,

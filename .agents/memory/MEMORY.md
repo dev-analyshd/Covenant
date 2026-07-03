@@ -9,3 +9,4 @@
 - [Covenant audit fixes](covenant-audit-fixes.md) — 33-issue security audit addressed July 2 2026: auth middleware on all sensitive routes, disk-backed credential store, ipKeyGenerator for rate limiting, VASP secrets from env vars, SECURITY.md, mainnet deploy script, Dockerfile, event indexer scaffold.
 - [Covenant security fixes 2](covenant-security-fixes-2.md) — View key hash mismatch fixed (sha256 wrap in prover); VITE_ secret exposure removed; demo signing via /api/demo/sign; srs_is_testnet() + protocol_version_required() views added.
 - [Covenant settlement redeploy](covenant-settlement-redeploy.md) — check a deployed contract's live functions before assuming upgrade() works; redeploys need a full-repo grep for the old contract ID.
+- [Covenant Horizon SDK gotchas](covenant-horizon-sdk-gotchas.md) — Horizon `ledger` field is a link-follow function not the value (use `ledger_attr`); never query Horizon with an ephemeral unfunded keypair.

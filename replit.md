@@ -247,6 +247,17 @@ Skipped tests (testnet deployment state — not code bugs):
 - **Plaintext `amount`/`asset` removed from `SettlementRecord`**: The on-chain settlement record stored the exact settled amount and asset in cleartext, defeating the entire purpose of hiding them as ZK circuit witnesses — anyone could read a "private" settlement's amount directly from chain state. Both fields removed from the struct and from both construction sites (`initiate_settlement`, `batch_settle`); the values remain function parameters used only to execute the real token transfer, never persisted or emitted.
 - **Redeployed, not upgraded**: The live testnet `CovenantSettlement` contract predates its own `upgrade()` function, so it could not be upgraded in place — a new instance was deployed and initialized with the existing `CovenantRegistry`/`UltraHonkVerifier` addresses and `min_tier = 2`. See "Deployed Contracts" above for the new ID.
 
+### Round 4 (July 3 2026) — Mainnet-readiness audit: silent gaps found and fixed
+
+- **ASP page was fully built but completely unreachable**: `ASPPanel.tsx` (the FATF Travel Rule / privacy pool UI, with real backend routes already wired) had no page wrapper, no route in `App.tsx`, and no sidebar nav entry. Added `src/pages/ASP.tsx`, registered `/asp` in `App.tsx`, and added the nav item in `Sidebar.tsx`. This was a genuinely dead, invisible feature despite being documented and backed by working server code.
+- **ASP disk persistence was not being called**: `aspDeposits`/`aspWithdrawals` mutations in `artifacts/api-server/src/routes/asp.ts` never called the existing `persistAspStore()` helper — data was memory-only and lost on restart. Now persisted after every deposit/withdrawal/travel-rule update.
+- **`export.ts` regulatory report had hardcoded compliance fields**: `sanctionsCleared` was hardcoded `true`; `proofOnChain` was hardcoded `true`. Fixed: `sanctionsCleared` now derived from a real `isSanctionsCleared()` check; `proofOnChain` now requires the caller to supply an `onChainVerified` field rather than assuming success.
+- **Dashboard queried an ephemeral, unfunded keypair for balance/tx history**: `store.ts` `refresh()` was resolving `COVENANT_PUBLIC` (a random, never-funded `Keypair.random()`) instead of the real funded demo account or connected wallet, producing a Horizon 404 and an empty dashboard. Fixed via new `getDemoPubKey()` export from `stellar.ts`.
+- **Horizon transaction `ledger` field bug**: the SDK's `ledger` field on transaction records is a link-follow function, not the ledger sequence number (real value is `ledger_attr`) — the Dashboard was rendering raw function source text as the transaction label. Fixed by remapping in `fetchTransactions()`.
+- **`.env.example` gaps**: added `VITE_STELLAR_NETWORK` (mainnet/testnet toggle) and `ASP_STORE_PATH`; corrected a stale `VITE_CONTRACT_SETTLEMENT` value left over from the July 3 redeploy.
+- Removed an orphaned dead file, `src/components/Dashboard.tsx` (unused, superseded by `src/pages/Dashboard.tsx`).
+- VASP counterparty responses (`artifacts/api-server/src/routes/vasp.ts`) are intentionally simulated — there is no real external bank/VASP network to integrate with in a demo environment; this is clearly commented in source and is an accepted, honest limitation rather than a hidden mock. Real bilateral VASP integration requires actual partnership agreements, out of scope here.
+
 ### Pending (requires external action)
 
 - **Powers-of-Tau ceremony**: A real trusted-setup MPC ceremony with multiple independent participants is required before any mainnet deployment. Until then, all proofs use the τ=1 SRS and carry no cryptographic security.
@@ -268,6 +279,8 @@ Skipped tests (testnet deployment state — not code bugs):
 - **`batch_settle` ABI changed**: `encrypted_trails: Vec<BytesN<64>>` is now required as the 8th argument (before `view_key_hash`). Any existing off-chain callers of `batch_settle` must be updated
 - **View key format change**: `view_key_hash` stored on-chain is now the raw `poseidon2(credential_secret, 1)` output (32 bytes, no SHA-256 wrap). Credentials registered before this fix used a SHA-256-wrapped value and cannot be audited with the new contracts. Redeploy contracts and re-register credentials after any testnet reset
 - **CovenantSettlement contract ID changed (July 3 2026)**: old ID `CC2CNABDTKZ7ZJGZHP24IE43GNW7PUZPOUZJ6SNGMSLQVWEGQO62EKKI` is stale — it lacked an `upgrade()` function so a fresh contract had to be deployed to ship the `SettlementRecord` privacy fix. Any settlements made against the old ID are unreachable from the app now. Always read the live ID from `contract-ids.json`, never hardcode it
+- **Horizon SDK `ledger` field on transaction records is a link-follow function, not a value** — the real ledger sequence number is `ledger_attr`. Remap it explicitly or the UI renders function source text
+- **Frontend source lives at `src/`** (repo root), not `artifacts/covenant/src/` as older docs implied — always verify with `ls` before assuming a path
 
 ---
 
