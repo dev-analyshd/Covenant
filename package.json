@@ -83,10 +83,5 @@
     "@stellar/stellar-sdk": "^16.0.1",
     "pnpm": "^11.9.0",
     "zustand": "^5.0.14"
-  },
-  "pnpm": {
-    "overrides": {
-      "protobufjs": "7.5.5"
-    }
   }
 }

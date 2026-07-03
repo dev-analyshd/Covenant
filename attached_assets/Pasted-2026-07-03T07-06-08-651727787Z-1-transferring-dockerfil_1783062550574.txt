@@ -1,0 +1,100 @@
+2026-07-03T07:06:08.651727787Z #1 transferring dockerfile: 3.69kB done
+2026-07-03T07:06:08.651732958Z #1 DONE 0.0s
+2026-07-03T07:06:08.651737818Z 
+2026-07-03T07:06:08.651743298Z #2 [internal] load metadata for docker.io/library/node:22-alpine
+2026-07-03T07:06:09.242953022Z #2 ...
+2026-07-03T07:06:09.242969742Z 
+2026-07-03T07:06:09.242975852Z #3 [auth] library/node:pull render-prod/docker-mirror-repository/library/node:pull token for us-west1-docker.pkg.dev
+2026-07-03T07:06:09.242980842Z #3 DONE 0.0s
+2026-07-03T07:06:09.393267973Z 
+2026-07-03T07:06:09.393290674Z #2 [internal] load metadata for docker.io/library/node:22-alpine
+2026-07-03T07:06:10.827785126Z #2 DONE 2.3s
+2026-07-03T07:06:10.932636Z 
+2026-07-03T07:06:10.932656121Z #4 [internal] load .dockerignore
+2026-07-03T07:06:10.932662031Z #4 transferring context: 714B done
+2026-07-03T07:06:10.932666091Z #4 DONE 0.0s
+2026-07-03T07:06:10.932669871Z 
+2026-07-03T07:06:10.932673751Z #5 importing cache manifest
+2026-07-03T07:06:10.932677912Z #5 ERROR: failed to configure registry cache importer: image-registry-v2.aws-us-east-2-2.internal.render.com/srv-d93leruq1p3s739r2500:buildcache: not found
+2026-07-03T07:06:10.932682902Z 
+2026-07-03T07:06:10.932687082Z #6 [builder 1/9] FROM docker.io/library/node:22-alpine@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2
+2026-07-03T07:06:10.932691052Z #6 resolve docker.io/library/node:22-alpine@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2 0.0s done
+2026-07-03T07:06:11.145836282Z #6 ...
+2026-07-03T07:06:11.145855913Z 
+2026-07-03T07:06:11.145861143Z #7 [internal] load build context
+2026-07-03T07:06:11.145866253Z #7 transferring context: 1.63MB 0.0s done
+2026-07-03T07:06:11.145870253Z #7 DONE 0.1s
+2026-07-03T07:06:11.145874083Z 
+2026-07-03T07:06:11.145878733Z #6 [builder 1/9] FROM docker.io/library/node:22-alpine@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2
+2026-07-03T07:06:12.529031668Z #6 extracting sha256:55afa1ecc21d2bb5e5045f32dafee56272ffd89860bac26f6c32123439af26a4 0.1s done
+2026-07-03T07:06:13.192124351Z #6 extracting sha256:3f4c164634d251a8b256151a9e1c1d3e5c5b21f1974f00a213875e66e3fa0801
+2026-07-03T07:06:14.367888292Z #6 extracting sha256:3f4c164634d251a8b256151a9e1c1d3e5c5b21f1974f00a213875e66e3fa0801 1.3s done
+2026-07-03T07:06:14.367963274Z #6 DONE 3.5s
+2026-07-03T07:06:14.574088318Z 
+2026-07-03T07:06:14.574117548Z #6 [builder 1/9] FROM docker.io/library/node:22-alpine@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2
+2026-07-03T07:06:14.574123979Z #6 extracting sha256:1d4d101ceaad39fb56dcac0bb6cc291e6cdec3b711786f0c82b050b5b5b85690 0.0s done
+2026-07-03T07:06:14.574128939Z #6 extracting sha256:d10ff586f6bdbdd6000a70a914e56bf05bedc78de3311d08a953643982d84e23 0.0s done
+2026-07-03T07:06:14.574133819Z #6 DONE 3.5s
+2026-07-03T07:06:14.574137899Z 
+2026-07-03T07:06:14.574143009Z #8 [builder 2/9] RUN corepack enable && corepack prepare pnpm@10 --activate
+2026-07-03T07:06:15.070239522Z #8 ...
+2026-07-03T07:06:15.070262633Z 
+2026-07-03T07:06:15.070268033Z #9 [runner 2/6] RUN apk add --no-cache tini
+2026-07-03T07:06:15.070272203Z #9 0.417 (1/1) Installing tini (0.19.0-r3)
+2026-07-03T07:06:15.070276453Z #9 0.428 Executing busybox-1.37.0-r31.trigger
+2026-07-03T07:06:15.070280254Z #9 0.436 OK: 10.9 MiB in 19 packages
+2026-07-03T07:06:15.070284094Z #9 DONE 0.5s
+2026-07-03T07:06:15.070287794Z 
+2026-07-03T07:06:15.070291734Z #10 [runner 3/6] WORKDIR /app
+2026-07-03T07:06:15.070307784Z #10 DONE 0.0s
+2026-07-03T07:06:15.202671847Z 
+2026-07-03T07:06:15.202698637Z #8 [builder 2/9] RUN corepack enable && corepack prepare pnpm@10 --activate
+2026-07-03T07:06:15.202703758Z #8 0.779 Preparing pnpm@10 for immediate activation...
+2026-07-03T07:06:16.035970173Z #8 DONE 1.6s
+2026-07-03T07:06:16.243215663Z 
+2026-07-03T07:06:16.243249284Z #11 [builder 3/9] WORKDIR /app
+2026-07-03T07:06:16.243254224Z #11 DONE 0.0s
+2026-07-03T07:06:16.243258274Z 
+2026-07-03T07:06:16.243263815Z #12 [builder 4/9] COPY package.json pnpm-lock.yaml pnpm-workspace.yaml* ./
+2026-07-03T07:06:16.243267715Z #12 DONE 0.0s
+2026-07-03T07:06:16.243271425Z 
+2026-07-03T07:06:16.243276835Z #13 [builder 5/9] RUN pnpm install --frozen-lockfile
+2026-07-03T07:06:16.901869483Z #13 0.809 
+2026-07-03T07:06:16.901897563Z #13 0.809    ╭──────────────────────────────────────────────╮
+2026-07-03T07:06:16.901907634Z #13 0.809    │                                              │
+2026-07-03T07:06:16.901932145Z #13 0.809    │     Update available! 10.34.4 → 11.9.0.      │
+2026-07-03T07:06:16.901941595Z #13 0.809    │     Changelog: https://pnpm.io/v/11.9.0      │
+2026-07-03T07:06:16.901948275Z #13 0.809    │   To update, run: corepack use pnpm@11.9.0   │
+2026-07-03T07:06:16.901953195Z #13 0.809    │                                              │
+2026-07-03T07:06:16.901958385Z #13 0.809    ╰──────────────────────────────────────────────╯
+2026-07-03T07:06:16.901961946Z #13 0.809 
+2026-07-03T07:06:16.983187798Z #13 0.826  ERR_PNPM_LOCKFILE_CONFIG_MISMATCH  Cannot proceed with the frozen installation. The current "overrides" configuration doesn't match the value found in the lockfile
+2026-07-03T07:06:16.983207578Z #13 0.826 
+2026-07-03T07:06:16.983213158Z #13 0.826 Update your lockfile using "pnpm install --no-frozen-lockfile"
+2026-07-03T07:06:16.983219119Z #13 ERROR: process "/bin/sh -c pnpm install --frozen-lockfile" did not complete successfully: exit code: 1
+2026-07-03T07:06:16.983223068Z ------
+2026-07-03T07:06:16.983228889Z  > importing cache manifest
+2026-07-03T07:06:16.983232819Z ------
+2026-07-03T07:06:16.983236639Z ------
+2026-07-03T07:06:16.983242719Z  > [builder 5/9] RUN pnpm install --frozen-lockfile:
+2026-07-03T07:06:16.983247759Z 0.809    │                                              │
+2026-07-03T07:06:16.98325451Z 0.809    │     Update available! 10.34.4 → 11.9.0.      │
+2026-07-03T07:06:16.98326058Z 0.809    │     Changelog: https://pnpm.io/v/11.9.0      │
+2026-07-03T07:06:16.98326691Z 0.809    │   To update, run: corepack use pnpm@11.9.0   │
+2026-07-03T07:06:16.9832728Z 0.809    │                                              │
+2026-07-03T07:06:16.983279881Z 0.809    ╰──────────────────────────────────────────────╯
+2026-07-03T07:06:16.983285651Z 0.809 
+2026-07-03T07:06:16.983293011Z 0.826  ERR_PNPM_LOCKFILE_CONFIG_MISMATCH  Cannot proceed with the frozen installation. The current "overrides" configuration doesn't match the value found in the lockfile
+2026-07-03T07:06:16.983296901Z 0.826 
+2026-07-03T07:06:16.983302151Z 0.826 Update your lockfile using "pnpm install --no-frozen-lockfile"
+2026-07-03T07:06:16.983307841Z ------
+2026-07-03T07:06:16.98389529Z Dockerfile:16
+2026-07-03T07:06:16.983908131Z --------------------
+2026-07-03T07:06:16.983937522Z   14 |     # ── Root deps — cached until package.json / pnpm-lock.yaml change ───────────
+2026-07-03T07:06:16.983955482Z   15 |     COPY package.json pnpm-lock.yaml pnpm-workspace.yaml* ./
+2026-07-03T07:06:16.983959872Z   16 | >>> RUN pnpm install --frozen-lockfile
+2026-07-03T07:06:16.983961903Z   17 |     
+2026-07-03T07:06:16.983964452Z   18 |     # ── Copy all source AFTER root install (keeps the install layer cached) ──────
+2026-07-03T07:06:16.983966543Z --------------------
+2026-07-03T07:06:16.983968583Z error: failed to solve: process "/bin/sh -c pnpm install --frozen-lockfile" did not complete successfully: exit code: 1
+2026-07-03T07:06:17.000173266Z error: exit status 1
