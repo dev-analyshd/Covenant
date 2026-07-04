@@ -8,6 +8,7 @@ import demoRouter from "./demo";
 import regulatorRouter from "./regulator";
 import issuerRouter from "./issuer";
 import nettingRouter from "./netting";
+import rwaRouter from "./rwa";
 
 const router: IRouter = Router();
 
@@ -20,5 +21,6 @@ router.use(demoRouter);
 router.use(regulatorRouter);
 router.use(issuerRouter);
 router.use(nettingRouter);
+router.use(rwaRouter);
 
 export default router;

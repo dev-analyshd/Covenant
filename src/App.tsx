@@ -13,6 +13,7 @@ import Settings from "./pages/Settings";
 import ZKExplorer from "./pages/ZKExplorer";
 import Support from "./pages/Support";
 import ASP from "./pages/ASP";
+import RWA from "./pages/RWA";
 
 export default function App() {
   const connectDemo = useWalletStore((s) => s.connectDemo);
@@ -33,6 +34,7 @@ export default function App() {
           <Route path="/settlements" component={Settlements} />
           <Route path="/bridge" component={Bridge} />
           <Route path="/asp" component={ASP} />
+          <Route path="/rwa" component={RWA} />
           <Route path="/audit" component={Audit} />
           <Route path="/explorer" component={ZKExplorer} />
           <Route path="/settings" component={Settings} />

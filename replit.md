@@ -278,6 +278,15 @@ Added a bridge-free settlement matcher inspired by ideas extracted from external
 
 `docs/COVENANT_NEXUS.md` also specs two not-yet-built extensions worth picking up later: a `behavioral_coherence_credential` circuit (continuous AML-pattern coherence flag replacing point-in-time-only credentials) and a Sponsored Genesis onboarding flow for new institutions with no settlement history.
 
+## Covenant Continuum — RWA & Cross-Reality Settlement (July 4 2026)
+
+Second synthesis pass over the same TRION/BTCP/PRIMORDIUM research documents, this time targeting real-world assets and multi-jurisdiction settlement (see `docs/COVENANT_CONTINUUM.md` for the full extraction, including what was deliberately left out — Emergent Behavior Monitoring, Adversarial AI Defense, and the rest of PRIMORDIUM's governance/cosmology sections don't map onto a payments-compliance product with no native model, validator set, or token). Two things shipped:
+
+1. **RWA reserve-coherence registry** — institutions at compliance tier ≥ 3 register an RWA-backed instrument (invoice, warehouse receipt, T-bill basket, trade finance note, real estate) with a face value and reserve ratio; both are immediately bucketed into bands, never stored in exposable exact form. A `coherent` boolean plus a Poseidon2 commitment binds the private ratio. Instruments not re-attested within 30 days flip `ACTIVE` → `DORMANT` (a simplified, honestly-scoped analogue of PRIMORDIUM's "Resurrection Inference" dormancy decay). `coherent` is a server-computed boolean today, not a ZK proof — a `rwa_reserve_coherence` circuit (same shape as `compliance_credential`) is the documented next step.
+2. **Cross-Reality Settlement Certificates** — any settlement hash can be bridged to an HMAC-signed confirmation document in one of three modes (onchain-native / hybrid / traditional-reference) looked up from a static, admittedly-illustrative `JURISDICTION_MATRIX`. This is a genuinely new capability: previously a settlement produced an on-chain hash and nothing else; now a counterparty whose legal/compliance team needs a downloadable confirmation document has one.
+
+Backend: `artifacts/api-server/src/routes/rwa.ts`, disk-backed at `data/rwa-store.json`. Frontend: `src/pages/RWA.tsx` (nav: Operate → RWA), client at `src/lib/rwa.ts`.
+
 ## Pointers
 
 - See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details
