@@ -1,0 +1,29 @@
+{
+  "deposits": [
+    {
+      "id": "ASP-6C010559C920C18C",
+      "commitmentHash": "1bfeb4419118b32f0f2340db84a5865b5173f7d5cd5f57908844501e08ad0290",
+      "asset": "XLM",
+      "amountBand": "0–1K",
+      "privacySetSize": 1,
+      "timestamp": "2026-07-04T00:08:33.158Z",
+      "travelRuleRequired": false,
+      "travelRuleCompleted": true,
+      "vasp": "TestVASP",
+      "proofHash": "1a8326f6d42404a2376b0eeb277d861ab2c0788fdf8a8849abda3cff069e1d64"
+    },
+    {
+      "id": "ASP-3660178C5217CFBC",
+      "commitmentHash": "1a217b55cc69aaa40aed8e55dcbeedc1502aebf9bc7b3c2b5667aac157c71a49",
+      "asset": "XLM",
+      "amountBand": "0–1K",
+      "privacySetSize": 2,
+      "timestamp": "2026-07-04T00:09:57.331Z",
+      "travelRuleRequired": false,
+      "travelRuleCompleted": true,
+      "vasp": "TestVASP",
+      "proofHash": "218ab5037daa31ebfce8fad7b21cc1c4e0864b3c8ad0a88c2a7f45ec48fef940"
+    }
+  ],
+  "withdrawals": []
+}

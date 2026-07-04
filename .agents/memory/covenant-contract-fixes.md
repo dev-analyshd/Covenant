@@ -20,12 +20,14 @@ description: Bugs fixed in covenant_settlement and covenant_registry contracts (
 
 ## Testnet deployment state issues (cannot fix without redeploy)
 
-- `register_credential` on-chain fails with `WasmVm, UnexpectedSize`: the deployed contract's VK (`K_VK`) was stored with wrong byte size. Source code (`BytesN<128>`) is correct but deployed WASM reads a wrongly-sized value.
 - `update_issuer_root` only works once per run: Soroban auth nonce consumed after first call in same ledger window.
 
-**Why:** The deployed contracts (June 25 2026) predate the VK storage fix. The source code is correct; only the on-chain state is stale.
+## Superseded: register_credential UnexpectedSize (fixed July 4 2026)
 
-## Test results (July 2 2026)
+The earlier `WasmVm, UnexpectedSize` failure on `register_credential` turned out to be a symptom, not the root cause. The real bug was a corrupted `G2_GEN` constant (BN254 G2 generator) in both `ultrahonk_verifier` and `covenant_registry` — see [BN254 G2 generator gotcha](covenant-g2-generator-gotcha.md). Fixed and verified end-to-end July 4 2026; do not re-diagnose this as a VK storage-size issue without first checking G2_GEN correctness.
+
+## Test results (July 2 2026, pre-G2 fix)
 
 - On-chain suite: 45 PASS / 0 FAIL / 5 SKIP — 100% (excl. skips)
 - Adversarial suite: 37/37 PASS
+- `test-onchain.mjs` also has some stale read-call names (`get_admin`, `travel_rule_count`, etc.) unrelated to any contract logic — see the G2 generator topic file for how this was confirmed as a script issue, not a regression.

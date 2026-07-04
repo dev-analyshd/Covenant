@@ -29,18 +29,20 @@ const IDS = {
 
 // ── VK: canonical BN254 G₂ generator (128 bytes, matching G2_GEN in contract
 // source). Fixed July 3 2026 — the previous constant here was a corrupted
-// value that failed Soroban's bn254 deserialization; this is the real
-// generator (Ethereum EIP-197 / every other BN254 implementation), encoded
-// as x.c1||x.c0||y.c1||y.c0, each component big-endian.
+// value that failed Soroban's bn254 deserialization.
+// Fixed July 3 2026 (second pass) — the c0/c1 halves within each coordinate
+// were swapped in the first fix. Verified directly against @noble/curves
+// bn254 G2 base point affine x.c0/x.c1/y.c0/y.c1. Encoded as
+// x.c1||x.c0||y.c1||y.c0, each component big-endian.
 const G2_GEN_HEX =
-  "1800deef121f1e76426a00665e5c4479" +
-  "674322d4f75edadd46debd5cd992f6ed" +
   "198e9393920d483a7260bfb731fb5d25" +
   "f1aa493335a9e71297e485b7aef312c2" +
-  "12c85ea5db8c6deb4aab71808dcb408f" +
-  "e3d1e7690c43d37b4ce6cc0166fa7daa" +
+  "1800deef121f1e76426a00665e5c4479" +
+  "674322d4f75edadd46debd5cd992f6ed" +
   "090689d0585ff075ec9e99ad690c3395" +
-  "bc4b313370b38ef355acdadcd122975b";
+  "bc4b313370b38ef355acdadcd122975b" +
+  "12c85ea5db8c6deb4aab71808dcb408f" +
+  "e3d1e7690c43d37b4ce6cc0166fa7daa";
 
 function bytesN128(hexStr) {
   const buf = Buffer.from(hexStr.replace(/\s/g, ""), "hex");

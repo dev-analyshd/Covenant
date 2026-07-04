@@ -191,23 +191,23 @@ Other commands:
 
 ## Deployed Contracts (Stellar Testnet)
 
-| Contract | ID |
-|---|---|
-| UltraHonkVerifier | `CDVF4PIGBB6SGZIBZIT6MQY7D5OSGYZ6RVZXJCEP4MFR5XOKHZT76CDL` |
-| CovenantRegistry | `CDL6P4DNXZRHZGGCEONCAXV3ASDOJM3OVRVEAQLCJDYZCOQVPA7H3H6Z` |
-| CovenantSettlement | `CDD7HNZS43R6JJOIF3CYS52UWCTQY3RAL6U7YA5FKTJTA5OXK7OVELVH` |
-| ComplianceBridge | `CCRF6OR5QBAM6U26Z5ZU6XC3QNCTUCHWZ7XR2TB4CBALQUTPXW7I7E6K` |
+**Current (redeployed July 4 2026 — corrected G2_GEN constant, see "Round 6" below):**
 
 | Contract | ID |
 |---|---|
-| UltraHonkVerifier | `CAURSBIA5JVEZTRDN2OATBLMQUUTNEDFKJUDHUB5KBDKF3JCGCT67VYW` |
-| CovenantRegistry | `CDGVCDVWUZSCO4AIE34RVOEV7GUMZYGS7WN7PIJMZF5GN3K7WI3NZ7NJ` |
-| CovenantSettlement | `CCDELZD24MZDQY4U7IA6MR5PLQVQXMVVAG4RX6RHWTD57U7YRH42VF35` (redeployed July 3 2026 — see below) |
-| ComplianceBridge | `CCHOTPRBSC52QENAQ7KTZN6BMYZG4JD3JOZ7GXPUVIA5X2LVF6QT3JP2` |
+| UltraHonkVerifier | `CBMVKC3DZ3FUZNIE56UXXKNK22UK2VLDJ7SXFTQU2NK7TUQMQDMGVKTS` |
+| CovenantRegistry | `CCKB5BMHXNYOEGU34GUGJMHLVJOGDVBANQ7OJKQLLWD3M3YOMPFYMZSZ` |
+| CovenantSettlement | `CCDGTWXIMU3KUKL6EHWDQNO5AGIVFLJPHZEOUXHZNUF27ZVHFZ3TXELH` |
+| ComplianceBridge | `CBTSIBAVVXH4OXDQKKDNDBSG4LRILLRRXW6R6RZEDBND7LS7BD2VG5QP` |
 
 Demo account: `GBYD...SE2V` (~9,989 XLM testnet balance)
 
-**CovenantSettlement redeploy (July 3 2026)**: the old contract `CC2CNABDTKZ7ZJGZHP24IE43GNW7PUZPOUZJ6SNGMSLQVWEGQO62EKKI` predates the `upgrade()` admin function and could not be upgraded in place, so a fresh instance was deployed and initialized with the same registry/verifier/min_tier (2). `contract-ids.json` (root and `artifacts/covenant/public/`) now points at the new ID. All settlement history on the old contract is orphaned (testnet only, no migration needed). ComplianceBridge stores a `settlement_contract` field at init but never actually calls into it, so it did not need to change.
+Superseded deployments (stale, listed only for history — do not use):
+- July 3 2026 set: UltraHonkVerifier `CDVF4PIGBB6SGZIBZIT6MQY7D5OSGYZ6RVZXJCEP4MFR5XOKHZT76CDL`, CovenantRegistry `CDL6P4DNXZRHZGGCEONCAXV3ASDOJM3OVRVEAQLCJDYZCOQVPA7H3H6Z`, CovenantSettlement `CDD7HNZS43R6JJOIF3CYS52UWCTQY3RAL6U7YA5FKTJTA5OXK7OVELVH`, ComplianceBridge `CCRF6OR5QBAM6U26Z5ZU6XC3QNCTUCHWZ7XR2TB4CBALQUTPXW7I7E6K`
+- Earlier July 3 2026 set: UltraHonkVerifier `CAURSBIA5JVEZTRDN2OATBLMQUUTNEDFKJUDHUB5KBDKF3JCGCT67VYW`, CovenantRegistry `CDGVCDVWUZSCO4AIE34RVOEV7GUMZYGS7WN7PIJMZF5GN3K7WI3NZ7NJ`, CovenantSettlement `CCDELZD24MZDQY4U7IA6MR5PLQVQXMVVAG4RX6RHWTD57U7YRH42VF35`, ComplianceBridge `CCHOTPRBSC52QENAQ7KTZN6BMYZG4JD3JOZ7GXPUVIA5X2LVF6QT3JP2`
+- Original CovenantSettlement (pre-`upgrade()`): `CC2CNABDTKZ7ZJGZHP24IE43GNW7PUZPOUZJ6SNGMSLQVWEGQO62EKKI`
+
+Each redeploy required updating `contract-ids.json` (root and `artifacts/covenant/public/`) and `src/lib/contracts.ts`. All settlement/credential history on superseded contracts is orphaned (testnet only, no migration needed).
 
 ---
 
@@ -218,15 +218,13 @@ Demo account: `GBYD...SE2V` (~9,989 XLM testnet balance)
 
 ---
 
-## Test Results (July 2 2026)
+## Test Results
 
-Run with: `node test-onchain.mjs` + `node scripts/adversarial-e2e-test.mjs`
+Run with: `node scripts/test-onchain.mjs` + `node scripts/adversarial-e2e-test.mjs`
 
-**On-chain suite**: 45 PASS / 0 FAIL / 5 SKIP — 100% (excl. skips)
-**Adversarial suite**: 37/37 PASS
+**July 4 2026 (post G2_GEN fix)**: manual end-to-end run confirmed — prove credential via API, submit `register_credential` on-chain, poll to `SUCCESS`. This was the specific flow broken by the corrupted G2 generator (see "Round 6"); it is now verified working against the redeployed contracts. `test-onchain.mjs`'s broader suite still shows some unrelated `get_admin`/`travel_rule_count`/etc. read-call failures — pre-existing script/contract API name mismatches (`WasmVm: trying to invoke non-existent contract function`), not caused by this fix.
 
-Skipped tests (testnet deployment state — not code bugs):
-- `register_credential` on-chain: deployed contract VK storage mismatch (stored as wrong size); requires contract redeploy to fix
+Known pre-existing test-script limitations (not code bugs):
 - `update_issuer_root #2/#3`: Soroban auth nonce consumed after first call per ledger period; only first call per run is testable
 
 ---
@@ -293,6 +291,14 @@ A large external "Production Readiness Checklist" was reviewed line-by-line agai
 - Government/regulator OAuth or portal integration — depends on a specific regulator's actual infrastructure, which doesn't exist for a demo
 - Hiring, staffing, or vendor procurement of any kind
 
+### Round 6 (July 4 2026) — G2 generator constant was corrupted, breaking on-chain credential registration end-to-end
+
+- **Root cause**: `G2_GEN` in `contracts/ultrahonk_verifier/src/lib.rs` and `contracts/covenant_registry/src/lib.rs` held an incorrect BN254 G2 base point. The bug was subtle: a first-pass "fix" used hex that *looked* right but had the `c0`/`c1` halves of each Fp2 coordinate swapped, which still compiled and deployed but made every on-chain pairing check fail. `register_credential` was failing end-to-end on testnet because of this, not because of proof-generation logic.
+- **Fix**: cross-checked the real affine coordinates from `@noble/curves/bn254.js`'s `G2.Point.BASE` (a maintained library, not hand-derived hex) to get the definitive correct values, then re-derived the on-chain wire order (`x.c1‖x.c0‖y.c1‖y.c0`). Applied identically to both Rust contracts and the matching JS constants in `scripts/deploy-contracts.mjs`, `scripts/init-contracts.mjs`, and `scripts/update-vk.mjs` so prover and verifier never disagree on the generator.
+- **Redeployed** (could not patch in place — `G2_GEN` is a compile-time constant): all four contracts redeployed as a set (see "Deployed Contracts" above), `contract-ids.json`/`contracts.ts`/`.env.example` updated to the new IDs.
+- **Verified**: a full end-to-end run (prove credential via API → submit `register_credential` on-chain → poll for `SUCCESS`) now succeeds against the new contracts, confirming the pairing check passes with real proof bytes.
+- **Note**: `test-onchain.mjs` still reports some `get_admin`/`travel_rule_count`/`asp_deposit_count` read-call failures with `WasmVm: trying to invoke non-existent contract function` — these are pre-existing test-script/contract API name mismatches unrelated to this fix (confirmed by direct RPC probe), not a regression.
+
 ### Pending (requires external action)
 
 - **Powers-of-Tau ceremony**: A real trusted-setup MPC ceremony with multiple independent participants is required before any mainnet deployment. Until then, all proofs use the τ=1 SRS and carry no cryptographic security.
@@ -308,8 +314,9 @@ A large external "Production Readiness Checklist" was reviewed line-by-line agai
 - **Proof bytes must be ≥ 256 bytes** — `registerCredential` and `initiateSettlement` pad short proofs to 256 bytes
 - **TypeScript 5.9 buffer types**: `Uint8Array<ArrayBufferLike>` is not directly assignable to `BufferSource` in SubtleCrypto calls — use `as unknown as ArrayBuffer` cast
 - **"Functions are not valid as React child" warning** in Replit preview — from Replit proxy/dev infrastructure, not app code (see memory)
-- **`register_credential` on-chain fails with `WasmVm, UnexpectedSize`**: deployed testnet contract's VK (verification key) was stored with wrong size; source code is correct but contract needs redeploy to fix
 - **`update_issuer_root` only works once per run**: Soroban auth nonce is consumed after first call; subsequent calls in same ledger window fail with `WasmVm, InvalidAction`
+- **BN254 G2 generator hex is a hallucination trap**: hex that "looks right" can still have `c0`/`c1` Fp2 halves swapped and compile/deploy fine while silently breaking every pairing check. Always derive G2_GEN from a real curve library (`@noble/curves/bn254.js` `G2.Point.BASE`) rather than hand-verifying hex digit-by-digit
+- **`test-onchain.mjs` has some stale read-call names** (`get_admin`, `travel_rule_count`, `asp_deposit_count` on certain contracts) that fail with `WasmVm: trying to invoke non-existent contract function` — a script/ABI mismatch, not a contract bug; verify independently before assuming a regression
 - **Rust compiler version**: local `rustc` is 1.88.0; `soroban-sdk` requires 1.91.0. `cargo test` and `cargo check` fail locally — contracts must be built and tested in a CI environment with the correct toolchain, or via `stellar contract build` with a matching toolchain
 - **`batch_settle` ABI changed**: `encrypted_trails: Vec<BytesN<64>>` is now required as the 8th argument (before `view_key_hash`). Any existing off-chain callers of `batch_settle` must be updated
 - **View key format change**: `view_key_hash` stored on-chain is now the raw `poseidon2(credential_secret, 1)` output (32 bytes, no SHA-256 wrap). Credentials registered before this fix used a SHA-256-wrapped value and cannot be audited with the new contracts. Redeploy contracts and re-register credentials after any testnet reset
