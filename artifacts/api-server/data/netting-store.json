@@ -1,0 +1,44 @@
+{
+  "intents": [
+    {
+      "id": "NET-33330B4084019C6C",
+      "fromAsset": "USDC",
+      "toAsset": "EURC",
+      "usdAmount": 5000,
+      "amountBand": "1K–10K",
+      "nullifier": "aabbccdd",
+      "complianceTier": 3,
+      "status": "MATCHED",
+      "createdAt": "2026-07-04T15:38:59.172Z",
+      "matchedWith": "NET-5A8655EBD85A6E4D",
+      "matchId": "NETREC-D8512490AA3AC13B"
+    },
+    {
+      "id": "NET-5A8655EBD85A6E4D",
+      "fromAsset": "EURC",
+      "toAsset": "USDC",
+      "usdAmount": 5050,
+      "amountBand": "1K–10K",
+      "nullifier": "11223344",
+      "complianceTier": 2,
+      "status": "MATCHED",
+      "createdAt": "2026-07-04T15:38:59.192Z",
+      "matchedWith": "NET-33330B4084019C6C",
+      "matchId": "NETREC-D8512490AA3AC13B"
+    }
+  ],
+  "records": [
+    {
+      "id": "NETREC-D8512490AA3AC13B",
+      "intentAId": "NET-33330B4084019C6C",
+      "intentBId": "NET-5A8655EBD85A6E4D",
+      "fromAsset": "EURC",
+      "toAsset": "USDC",
+      "matchedAmountBand": "1K–10K",
+      "toleranceApplied": 0.03,
+      "estimatedBridgeFeeAvoidedUsd": 35,
+      "settlementHash": "10f5f794dc9cc5e9bcba395c062b687106c4648b4a76dc5035d16d64d3f330d4",
+      "matchedAt": "2026-07-04T15:38:59.192Z"
+    }
+  ]
+}

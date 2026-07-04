@@ -272,6 +272,12 @@ Other commands:
 
 ---
 
+## Covenant Nexus — Behavioral Netting Pool (July 4 2026)
+
+Added a bridge-free settlement matcher inspired by ideas extracted from external TRION/BTCP research documents (see `docs/COVENANT_NEXUS.md` for the full synthesis, including what was deliberately *not* adopted). Before routing a cross-currency settlement through the DEX/Bridge page, an entity can submit its intent to a netting pool (`POST /api/netting/intent`); if an opposite-direction intent exists within tolerance, both sides settle as plain native-asset payments with no DEX hop or bridge contract touched. Public views (`GET /api/netting/pool`, `/api/netting/stats`) only ever show banded/aggregate data, never exact amounts or identities. This is server-mediated (same trust model as `/api/prove` and `/api/demo/sign`), not a ZK-complementarity proof — that limitation is stated in every match response and is the documented next step. Frontend: "Check Netting Pool First" button on the Bridge page (`src/pages/Bridge.tsx`, `src/lib/netting.ts`). Backend: `artifacts/api-server/src/routes/netting.ts`, disk-backed at `data/netting-store.json`.
+
+`docs/COVENANT_NEXUS.md` also specs two not-yet-built extensions worth picking up later: a `behavioral_coherence_credential` circuit (continuous AML-pattern coherence flag replacing point-in-time-only credentials) and a Sponsored Genesis onboarding flow for new institutions with no settlement history.
+
 ## Pointers
 
 - See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details

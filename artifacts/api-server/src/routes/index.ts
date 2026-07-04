@@ -7,6 +7,7 @@ import vaspRouter from "./vasp";
 import demoRouter from "./demo";
 import regulatorRouter from "./regulator";
 import issuerRouter from "./issuer";
+import nettingRouter from "./netting";
 
 const router: IRouter = Router();
 
@@ -18,5 +19,6 @@ router.use(vaspRouter);
 router.use(demoRouter);
 router.use(regulatorRouter);
 router.use(issuerRouter);
+router.use(nettingRouter);
 
 export default router;

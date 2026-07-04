@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef } from "react";
-import { ArrowLeftRight, ArrowRight, AlertTriangle, Loader2, CheckCircle2 } from "lucide-react";
+import { ArrowLeftRight, ArrowRight, AlertTriangle, Loader2, CheckCircle2, Waves } from "lucide-react";
 import { proveSettlement } from "../lib/prover";
 import { useCovenantStore } from "../lib/store";
 import { fetchDexPathQuote, DexPathQuote } from "../lib/stellar";
 import { DEMO_PUBLIC } from "../lib/contracts";
+import { submitNettingIntent, NettingIntentResult } from "../lib/netting";
 import { toast } from "sonner";
 
 type Asset = "XLM" | "USDC" | "EURC" | "PYUSD";
@@ -40,6 +41,8 @@ export default function Bridge() {
   const [quote, setQuote] = useState<DexPathQuote | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteChecked, setQuoteChecked] = useState(false);
+  const [nettingResult, setNettingResult] = useState<NettingIntentResult | null>(null);
+  const [nettingLoading, setNettingLoading] = useState(false);
   const reqId = useRef(0);
 
   // Live Stellar DEX path query — replaces any hardcoded/simulated rate table.
@@ -73,6 +76,43 @@ export default function Bridge() {
     setReceiveAsset(sendAsset);
     setSendAmount("");
     setQuote(null);
+    setNettingResult(null);
+  };
+
+  const handleCheckNetting = async () => {
+    if (!sendAmount || parseFloat(sendAmount) <= 0) {
+      toast.error("Enter a valid amount");
+      return;
+    }
+    if (!credentials[0]?.nullifier) {
+      toast.error("Compliance credential required", {
+        description: "Register a ZK compliance credential before checking the netting pool.",
+      });
+      return;
+    }
+    setNettingLoading(true);
+    setNettingResult(null);
+    try {
+      const result = await submitNettingIntent({
+        fromAsset: sendAsset,
+        toAsset: receiveAsset,
+        usdAmount: parseFloat(sendAmount),
+        nullifier: credentials[0].nullifier,
+        complianceTier: credentials[0].tier ?? 1,
+      });
+      setNettingResult(result);
+      if (result.status === "MATCHED") {
+        toast.success("Matched with a natural counterparty", {
+          description: "No DEX hop or bridge contract needed for this trade.",
+        });
+      } else {
+        toast.info("No counterparty yet — intent queued in the netting pool");
+      }
+    } catch (err: any) {
+      toast.error("Netting pool check failed", { description: err?.message });
+    } finally {
+      setNettingLoading(false);
+    }
   };
 
   const handleBridge = async () => {
@@ -235,6 +275,41 @@ export default function Bridge() {
                   )}
 
                   <button
+                    onClick={handleCheckNetting}
+                    disabled={nettingLoading || !sendAmount || activeTier === 0}
+                    className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-semibold transition-all"
+                    style={{
+                      background: "var(--bg-elevated)",
+                      border: "1px solid var(--border-default)",
+                      color: "var(--text-primary)",
+                      opacity: nettingLoading || !sendAmount || activeTier === 0 ? 0.5 : 1,
+                    }}
+                  >
+                    {nettingLoading ? <Loader2 size={14} className="animate-spin" /> : <Waves size={14} />}
+                    {nettingLoading ? "Checking pool…" : "Check Netting Pool First"}
+                  </button>
+
+                  {nettingResult && (
+                    <div
+                      className="p-3 rounded-lg text-xs space-y-1"
+                      style={{
+                        background: nettingResult.status === "MATCHED" ? "var(--accent-success-subtle)" : "var(--bg-elevated)",
+                        border: `1px solid ${nettingResult.status === "MATCHED" ? "var(--accent-success)" : "var(--border-subtle)"}`,
+                      }}
+                    >
+                      <p className="font-semibold" style={{ color: nettingResult.status === "MATCHED" ? "var(--accent-success)" : "var(--text-secondary)" }}>
+                        {nettingResult.status === "MATCHED"
+                          ? `Matched — est. $${nettingResult.estimatedBridgeFeeAvoidedUsd} bridge fee avoided`
+                          : `Queued in pool (position #${nettingResult.poolPosition ?? "?"})`}
+                      </p>
+                      <p style={{ color: "var(--text-tertiary)" }}>{nettingResult.note}</p>
+                      {nettingResult.limitation && (
+                        <p style={{ color: "var(--text-tertiary)" }}>{nettingResult.limitation}</p>
+                      )}
+                    </div>
+                  )}
+
+                  <button
                     onClick={handleBridge}
                     disabled={isSwapping || !sendAmount || !quote || activeTier === 0}
                     className="w-full flex items-center justify-center gap-2 py-3 rounded-lg text-sm font-semibold transition-all"
@@ -245,7 +320,7 @@ export default function Bridge() {
                     }}
                   >
                     {isSwapping ? <Loader2 size={15} className="animate-spin" /> : <ArrowLeftRight size={15} />}
-                    {isSwapping ? "Bridging…" : activeTier === 0 ? "Credential required" : "Bridge Assets"}
+                    {isSwapping ? "Bridging…" : activeTier === 0 ? "Credential required" : "Bridge via DEX Instead"}
                   </button>
                 </>
               )}
