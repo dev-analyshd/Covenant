@@ -119,6 +119,11 @@ router.post("/export/sar", requireRegulatorSession, async (req, res) => {
       includeXml = true,
     } = req.body;
 
+    if (!Array.isArray(rawSettlements)) {
+      res.status(400).json({ error: "settlements must be an array" });
+      return;
+    }
+
     // Scope settlements to regulator's jurisdiction
     const settlements: SettlementEntry[] = (rawSettlements as SettlementEntry[]).filter(
       (s) => !s.jurisdiction || isFatf || session.jurisdictions.includes(s.jurisdiction)
@@ -234,6 +239,11 @@ router.post("/export/str", requireRegulatorSession, async (req, res) => {
       jurisdiction = session.jurisdictions[0] ?? "FCA (UK)",
       threshold = 10000,
     } = req.body;
+
+    if (!Array.isArray(rawSettlements)) {
+      res.status(400).json({ error: "settlements must be an array" });
+      return;
+    }
 
     // Scope settlements to regulator's jurisdiction
     const settlements: SettlementEntry[] = (rawSettlements as SettlementEntry[]).filter(

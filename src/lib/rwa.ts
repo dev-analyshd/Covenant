@@ -19,6 +19,8 @@ export interface RWAInstrumentSummary {
   registeredAt: string;
   lastAttestedAt: string;
   attestationCount: number;
+  attestorName?: string;
+  instrumentNullifier?: string;
 }
 
 export interface RegisterRWAResult {
@@ -31,9 +33,24 @@ export interface RegisterRWAResult {
   settlementMode: SettlementMode;
   status: string;
   attestationValidityDays: number;
+  zkVerified?: boolean;
+  instrumentNullifier?: string;
   note: string;
   limitation: string;
   error?: string;
+}
+
+export interface RwaAttestor {
+  name: string;
+  pubkeyHex: string;
+  jurisdiction: string;
+  status: string;
+}
+
+export async function fetchRwaAttestors(): Promise<{ attestors: RwaAttestor[]; note: string }> {
+  const resp = await fetch(`${API_BASE}/rwa/attestors`);
+  if (!resp.ok) throw new Error("Failed to fetch attestor registry");
+  return resp.json();
 }
 
 export async function registerRwaInstrument(params: {
@@ -43,6 +60,7 @@ export async function registerRwaInstrument(params: {
   faceValueUsd: number;
   reserveRatioBps: number;
   jurisdiction: string;
+  attestorName?: string;
 }): Promise<RegisterRWAResult> {
   const resp = await fetch(`${API_BASE}/rwa/register`, {
     method: "POST",
@@ -54,11 +72,15 @@ export async function registerRwaInstrument(params: {
   return data;
 }
 
-export async function attestRwaInstrument(id: string, reserveRatioBps: number) {
+export async function attestRwaInstrument(
+  id: string,
+  reserveRatioBps: number,
+  opts?: { faceValueUsd?: number; attestorName?: string }
+) {
   const resp = await fetch(`${API_BASE}/rwa/${id}/attest`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ reserveRatioBps }),
+    body: JSON.stringify({ reserveRatioBps, ...opts }),
   });
   const data = await resp.json();
   if (!resp.ok) throw new Error(data.error ?? "RWA attestation failed");

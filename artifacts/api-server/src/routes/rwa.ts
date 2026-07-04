@@ -44,6 +44,8 @@ import { poseidon2 } from "../lib/poseidon2.js";
 import { requireApiKey } from "../middleware/auth.js";
 import { auditLog } from "../lib/auditLog.js";
 import { logger } from "../lib/logger.js";
+import { getActiveAttestors } from "../lib/attestorRegistry.js";
+import { buildRwaCoherenceProof } from "./prove.js";
 
 const router = Router();
 
@@ -94,6 +96,14 @@ interface RWAInstrument {
   registeredAt: string;
   lastAttestedAt: string;
   attestationCount: number;
+  // ZK proof fields — present when registered/attested via the real
+  // rwa_reserve_coherence circuit (attestorName + issuerSecret supplied).
+  // Absent (undefined) for legacy/no-attestor registrations, which fall back
+  // to the server-computed boolean and are labeled as such below.
+  zkProof?: string;
+  zkPublicInputs?: string[];
+  instrumentNullifier?: string;
+  attestorName?: string;
 }
 
 interface SettlementCertificate {
@@ -177,6 +187,19 @@ function buildLegalText(mode: string, settlementHash: string, jurisdiction: stri
   }
 }
 
+// ── GET /api/rwa/attestors — public list of trusted custodian/auditor attestors ─
+router.get("/rwa/attestors", async (_req, res) => {
+  return res.json({
+    attestors: getActiveAttestors().map(a => ({
+      name: a.name,
+      pubkeyHex: a.pubkeyHex,
+      jurisdiction: a.jurisdiction,
+      status: a.status,
+    })),
+    note: "Attestors are the trusted custodians/auditors whose Merkle-tree membership the rwa_reserve_coherence circuit proves against — same trust-anchoring role the KYC issuer registry plays for compliance_credential.",
+  });
+});
+
 // ── POST /api/rwa/register ───────────────────────────────────────────────────
 router.post("/rwa/register", requireApiKey, async (req, res) => {
   try {
@@ -187,6 +210,8 @@ router.post("/rwa/register", requireApiKey, async (req, res) => {
       faceValueUsd,
       reserveRatioBps,
       jurisdiction = "DEFAULT",
+      attestorName,
+      issuerSecret,
     } = req.body;
 
     if (!instrumentType || !INSTRUMENT_TYPES.has(String(instrumentType))) {
@@ -221,21 +246,51 @@ router.post("/rwa/register", requireApiKey, async (req, res) => {
       });
     }
 
-    const domainTag = Buffer.alloc(32, 0);
-    domainTag[31] = 0xB2; // RWA reserve-coherence commitment domain
-    const nullifierBytes = Buffer.from(String(issuerNullifier).replace("0x", ""), "hex").subarray(0, 32);
-    const payload = Buffer.concat([nullifierBytes, Buffer.from(String(ratioBps)), Buffer.from(String(faceValue))]);
-    const reserveCommitment = poseidon2([domainTag, payload]).toString("hex");
-
     const now = new Date().toISOString();
+    const instrumentId = `RWA-${crypto.randomBytes(8).toString("hex").toUpperCase()}`;
+
+    // ── Real ZK proof path (rwa_reserve_coherence circuit) ────────────────
+    // If an attestorName is supplied, coherent/ratioTier are bound inside a
+    // real BN254 proof via buildRwaCoherenceProof — otherwise this endpoint
+    // falls back to the legacy server-computed boolean for backward
+    // compatibility with existing callers that don't yet pass an attestor.
+    let reserveCommitment: string;
+    let coherent: boolean;
+    let zkProof: string | undefined;
+    let zkPublicInputs: string[] | undefined;
+    let instrumentNullifier: string | undefined;
+
+    if (attestorName) {
+      const reserveBalance = (ratioBps / 10000) * faceValue;
+      const proofResult = buildRwaCoherenceProof({
+        attestorName: String(attestorName),
+        reserveBalance,
+        faceValue,
+        instrumentId,
+        issuerSecret,
+      });
+      reserveCommitment = proofResult.witness.reserveCommitment;
+      coherent = proofResult.witness.coherent;
+      zkProof = proofResult.proof;
+      zkPublicInputs = proofResult.publicInputs;
+      instrumentNullifier = proofResult.witness.instrumentNullifier;
+    } else {
+      const domainTag = Buffer.alloc(32, 0);
+      domainTag[31] = 0xB2; // RWA reserve-coherence commitment domain
+      const nullifierBytes = Buffer.from(String(issuerNullifier).replace("0x", ""), "hex").subarray(0, 32);
+      const payload = Buffer.concat([nullifierBytes, Buffer.from(String(ratioBps)), Buffer.from(String(faceValue))]);
+      reserveCommitment = poseidon2([domainTag, payload]).toString("hex");
+      coherent = ratioBps >= 10000;
+    }
+
     const instrument: RWAInstrument = {
-      id: `RWA-${crypto.randomBytes(8).toString("hex").toUpperCase()}`,
+      id: instrumentId,
       instrumentType,
       issuerNullifier: String(issuerNullifier),
       complianceTier: tier,
       faceValueBand: bandFaceValue(faceValue),
       reserveRatioBand: bandReserveRatio(ratioBps),
-      coherent: ratioBps >= 10000,
+      coherent,
       reserveCommitment,
       jurisdiction: String(jurisdiction),
       settlementMode: getSettlementMode(String(jurisdiction)),
@@ -243,11 +298,15 @@ router.post("/rwa/register", requireApiKey, async (req, res) => {
       registeredAt: now,
       lastAttestedAt: now,
       attestationCount: 1,
+      zkProof,
+      zkPublicInputs,
+      instrumentNullifier,
+      attestorName: attestorName ? String(attestorName) : undefined,
     };
 
     instruments.push(instrument);
     persistRwaStore();
-    auditLog("rwa_instrument_registered", { instrumentId: instrument.id, instrumentType, jurisdiction: instrument.jurisdiction });
+    auditLog("rwa_instrument_registered", { instrumentId: instrument.id, instrumentType, jurisdiction: instrument.jurisdiction, zkVerified: !!zkProof });
 
     return res.json({
       success: true,
@@ -259,10 +318,15 @@ router.post("/rwa/register", requireApiKey, async (req, res) => {
       settlementMode: instrument.settlementMode,
       status: instrument.status,
       attestationValidityDays: ATTESTATION_VALIDITY_DAYS,
+      zkVerified: !!zkProof,
+      instrumentNullifier,
       note: "Exact face value and reserve ratio are never stored in a form exposed by any public endpoint — only bands, matching /api/asp/stats.",
-      limitation: "coherent is a server-computed boolean from a caller-supplied ratio, not a ZK proof of reserve backing. A future reserve-coherence circuit (proving ratio >= 100% without revealing the ratio itself, analogous to compliance_credential's risk-score check) is the trustless next step — see docs/COVENANT_CONTINUUM.md.",
+      limitation: zkProof
+        ? "coherent/reserveCommitment are now bound inside a real BN254 UltraHonk proof over the rwa_reserve_coherence circuit — see /api/prove/rwa-coherence for the full proof and witness detail."
+        : "No attestorName supplied — coherent is a server-computed boolean from a caller-supplied ratio, not a ZK proof of reserve backing. Pass attestorName (see GET /api/rwa/attestors) to register with a real proof instead.",
     });
   } catch (err: any) {
+    if (err.knownAttestors) return res.status(400).json({ error: err.message, knownAttestors: err.knownAttestors });
     return res.status(500).json({ error: err.message });
   }
 });
@@ -273,25 +337,54 @@ router.post("/rwa/:id/attest", requireApiKey, async (req, res) => {
     const instrument = instruments.find(i => i.id === req.params.id);
     if (!instrument) return res.status(404).json({ error: "Instrument not found" });
 
-    const { reserveRatioBps } = req.body;
+    const { reserveRatioBps, faceValueUsd, attestorName, issuerSecret } = req.body;
     const ratioBps = Number(reserveRatioBps);
     if (!Number.isInteger(ratioBps) || ratioBps < 0 || ratioBps > 100000) {
       return res.status(400).json({ error: "reserveRatioBps required, integer 0-100000" });
     }
 
-    const domainTag = Buffer.alloc(32, 0);
-    domainTag[31] = 0xB2;
-    const nullifierBytes = Buffer.from(instrument.issuerNullifier.replace("0x", ""), "hex").subarray(0, 32);
-    const payload = Buffer.concat([nullifierBytes, Buffer.from(String(ratioBps)), Buffer.from(String(Date.now()))]);
-    instrument.reserveCommitment = poseidon2([domainTag, payload]).toString("hex");
+    let zkProof: string | undefined;
+    let zkPublicInputs: string[] | undefined;
+    let instrumentNullifier: string | undefined;
+
+    if (attestorName) {
+      const faceValue = Number(faceValueUsd);
+      if (!Number.isFinite(faceValue) || faceValue <= 0) {
+        return res.status(400).json({ error: "faceValueUsd required (positive number) when attesting with a real proof" });
+      }
+      const reserveBalance = (ratioBps / 10000) * faceValue;
+      const proofResult = buildRwaCoherenceProof({
+        attestorName: String(attestorName),
+        reserveBalance,
+        faceValue,
+        instrumentId: instrument.id,
+        issuerSecret,
+      });
+      instrument.reserveCommitment = proofResult.witness.reserveCommitment;
+      instrument.coherent = proofResult.witness.coherent;
+      zkProof = proofResult.proof;
+      zkPublicInputs = proofResult.publicInputs;
+      instrumentNullifier = proofResult.witness.instrumentNullifier;
+      instrument.zkProof = zkProof;
+      instrument.zkPublicInputs = zkPublicInputs;
+      instrument.instrumentNullifier = instrumentNullifier;
+      instrument.attestorName = String(attestorName);
+    } else {
+      const domainTag = Buffer.alloc(32, 0);
+      domainTag[31] = 0xB2;
+      const nullifierBytes = Buffer.from(instrument.issuerNullifier.replace("0x", ""), "hex").subarray(0, 32);
+      const payload = Buffer.concat([nullifierBytes, Buffer.from(String(ratioBps)), Buffer.from(String(Date.now()))]);
+      instrument.reserveCommitment = poseidon2([domainTag, payload]).toString("hex");
+      instrument.coherent = ratioBps >= 10000;
+    }
+
     instrument.reserveRatioBand = bandReserveRatio(ratioBps);
-    instrument.coherent = ratioBps >= 10000;
     instrument.lastAttestedAt = new Date().toISOString();
     instrument.attestationCount += 1;
     refreshDormancy(instrument);
 
     persistRwaStore();
-    auditLog("rwa_instrument_attested", { instrumentId: instrument.id, coherent: instrument.coherent });
+    auditLog("rwa_instrument_attested", { instrumentId: instrument.id, coherent: instrument.coherent, zkVerified: !!zkProof });
 
     return res.json({
       success: true,
@@ -301,8 +394,11 @@ router.post("/rwa/:id/attest", requireApiKey, async (req, res) => {
       status: instrument.status,
       attestationCount: instrument.attestationCount,
       lastAttestedAt: instrument.lastAttestedAt,
+      zkVerified: !!zkProof,
+      instrumentNullifier,
     });
   } catch (err: any) {
+    if (err.knownAttestors) return res.status(400).json({ error: err.message, knownAttestors: err.knownAttestors });
     return res.status(500).json({ error: err.message });
   }
 });

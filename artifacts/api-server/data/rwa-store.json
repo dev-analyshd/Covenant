@@ -1,0 +1,30 @@
+{
+  "instruments": [
+    {
+      "id": "RWA-E81F9B653B93F209",
+      "instrumentType": "invoice",
+      "issuerNullifier": "abcd1234ef567890abcd1234ef567890abcd1234ef567890abcd1234ef5678",
+      "complianceTier": 3,
+      "faceValueBand": "100K–1M",
+      "reserveRatioBand": "110–125%",
+      "coherent": true,
+      "reserveCommitment": "0021302115feb9e405c4655c8c307be2e5d972882ffd7a3a1561798e206204a3",
+      "jurisdiction": "US",
+      "settlementMode": "hybrid",
+      "status": "ACTIVE",
+      "registeredAt": "2026-07-04T17:54:14.529Z",
+      "lastAttestedAt": "2026-07-04T17:54:18.850Z",
+      "attestationCount": 2,
+      "zkProof": "29346d0be4f4a0ebc3705c9ef02b2ee6d97a9624e5a9fa96a13be0a069986ef800ee9f3096e86b8f3a46f540eb4e305b0fe70eff861266e1812aed804e2e0ba22e346fb41833a31069e635846335f8cb4eb1136479f49f1b3e4c2ef2a9f266d002c5ffe83173d5980dff34308b407717da3d4598434c072a8432887d1ed8fbef23645d6d45abc8e382ba72c946bc6acbb60ccce877c2f12782cbd2728df3ba7026b70ed4e72fe07368aa5a7afc37f1ee59f017ed251e2f6ae30f99d67a72778e8149a03e5b6a87b7eeb30db6334c901c5fd6f50c9d959fb4cd8f0a487bdd7cd113b358988952e4b31746944adab368cc4e58eb437dce54ac9adf02e013e929e1",
+      "zkPublicInputs": [
+        "27059f2174301822017d84399dbfbe3a5c7f9dd231e74a675769a64349e2fb52",
+        "0000000000000000000000000000000000000000000000000000000000000002",
+        "0021302115feb9e405c4655c8c307be2e5d972882ffd7a3a1561798e206204a3",
+        "0000000000000000000000000000000000000000000000000000000000000001"
+      ],
+      "instrumentNullifier": "27059f2174301822017d84399dbfbe3a5c7f9dd231e74a675769a64349e2fb52",
+      "attestorName": "State Street Reserve Audit"
+    }
+  ],
+  "certificates": []
+}

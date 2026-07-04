@@ -228,10 +228,10 @@ async function main() {
   console.log("\n── STEP 2: Create Contract Instances ────────────────────────────────\n");
 
   // Use deterministic salts derived from contract name + version (v3.0 = fresh addresses)
-  const verifierSalt   = createHash("sha256").update("ultrahonk_verifier_v3.2").digest();
-  const registrySalt   = createHash("sha256").update("covenant_registry_v3.2").digest();
-  const settlementSalt = createHash("sha256").update("covenant_settlement_v3.2").digest();
-  const bridgeSalt     = createHash("sha256").update("covenant_compliance_bridge_v3.2").digest();
+  const verifierSalt   = createHash("sha256").update("ultrahonk_verifier_v3.3").digest();
+  const registrySalt   = createHash("sha256").update("covenant_registry_v3.3").digest();
+  const settlementSalt = createHash("sha256").update("covenant_settlement_v3.3").digest();
+  const bridgeSalt     = createHash("sha256").update("covenant_compliance_bridge_v3.3").digest();
 
   const verifierId   = await createContract("ultrahonk_verifier",        verifierHash,   verifierSalt);
   const registryId   = await createContract("covenant_registry",          registryHash,   registrySalt);

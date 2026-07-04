@@ -9,10 +9,12 @@ import {
   fetchJurisdictionMatrix,
   issueSettlementCertificate,
   fetchRwaStats,
+  fetchRwaAttestors,
   RWAInstrumentSummary,
   JurisdictionEntry,
   SettlementCertificate,
   RwaStats,
+  RwaAttestor,
 } from "../lib/rwa";
 
 const INSTRUMENT_TYPES = [
@@ -30,12 +32,14 @@ export default function RWA() {
   const [instruments, setInstruments] = useState<RWAInstrumentSummary[]>([]);
   const [matrix, setMatrix] = useState<Record<string, JurisdictionEntry>>({});
   const [stats, setStats] = useState<RwaStats | null>(null);
+  const [attestors, setAttestors] = useState<RwaAttestor[]>([]);
   const [loading, setLoading] = useState(false);
 
   const [instrumentType, setInstrumentType] = useState("invoice");
   const [faceValueUsd, setFaceValueUsd] = useState("250000");
   const [reserveRatioPct, setReserveRatioPct] = useState("115");
   const [jurisdiction, setJurisdiction] = useState("US");
+  const [attestorName, setAttestorName] = useState("");
   const [registering, setRegistering] = useState(false);
 
   const [certSettlementHash, setCertSettlementHash] = useState("");
@@ -46,14 +50,16 @@ export default function RWA() {
   async function refresh() {
     setLoading(true);
     try {
-      const [reg, mat, st] = await Promise.all([
+      const [reg, mat, st, att] = await Promise.all([
         fetchRwaRegistry(),
         fetchJurisdictionMatrix(),
         fetchRwaStats(),
+        fetchRwaAttestors(),
       ]);
       setInstruments(reg.instruments);
       setMatrix(mat.matrix);
       setStats(st);
+      setAttestors(att.attestors);
     } catch (err: any) {
       toast.error(err.message ?? "Failed to load RWA data");
     } finally {
@@ -77,8 +83,13 @@ export default function RWA() {
         faceValueUsd: Number(faceValueUsd),
         reserveRatioBps: Math.round(Number(reserveRatioPct) * 100),
         jurisdiction,
+        attestorName: attestorName || undefined,
       });
-      toast.success(`Instrument ${result.instrumentId} registered — ${result.reserveRatioBand}`);
+      toast.success(
+        result.zkVerified
+          ? `Instrument ${result.instrumentId} registered — ZK-verified (${result.reserveRatioBand})`
+          : `Instrument ${result.instrumentId} registered — ${result.reserveRatioBand}`
+      );
       await refresh();
     } catch (err: any) {
       toast.error(err.message ?? "Registration failed");
@@ -88,11 +99,15 @@ export default function RWA() {
   }
 
   async function handleAttest(id: string) {
+    const instrument = instruments.find((i) => i.id === id);
     const ratio = window.prompt("Current reserve ratio, as a percentage (e.g. 118 = 118%)", "115");
     if (!ratio) return;
     try {
-      await attestRwaInstrument(id, Math.round(Number(ratio) * 100));
-      toast.success("Attestation refreshed");
+      const opts = instrument?.attestorName
+        ? { attestorName: instrument.attestorName, faceValueUsd: Number(faceValueUsd) }
+        : undefined;
+      const result = await attestRwaInstrument(id, Math.round(Number(ratio) * 100), opts);
+      toast.success(result.zkVerified ? "Attestation refreshed — ZK-verified" : "Attestation refreshed");
       await refresh();
     } catch (err: any) {
       toast.error(err.message ?? "Attestation failed");
@@ -188,6 +203,22 @@ export default function RWA() {
           >
             {Object.keys(matrix).map((j) => <option key={j} value={j}>{j}</option>)}
           </select>
+
+          <label className="block text-xs text-[var(--text-secondary)]">Attestor (optional — enables real ZK proof)</label>
+          <select
+            className="w-full rounded-md border border-[var(--border-default)] bg-[var(--bg-base)] px-3 py-2 text-sm text-[var(--text-primary)]"
+            value={attestorName}
+            onChange={(e) => setAttestorName(e.target.value)}
+          >
+            <option value="">None — server-computed (legacy)</option>
+            {attestors.map((a) => <option key={a.name} value={a.name}>{a.name} ({a.jurisdiction})</option>)}
+          </select>
+          {attestorName && (
+            <p className="text-xs text-[var(--text-tertiary)]">
+              A real BN254 UltraHonk proof will be generated over the rwa_reserve_coherence circuit, binding
+              `coherent`/ratio-tier to the proof instead of a bare server-computed boolean.
+            </p>
+          )}
 
           <button
             onClick={handleRegister}
@@ -297,9 +328,12 @@ export default function RWA() {
       </div>
 
       <p className="text-xs text-[var(--text-tertiary)]">
-        This module is an honest extension, not a new ZK circuit: reserve coherence is a server-computed boolean
-        from a caller-supplied ratio, and settlement certificates are HMAC-signed API records, not court-recognized
-        instruments by themselves. See docs/COVENANT_CONTINUUM.md for the full design and stated limitations.
+        Registering/re-attesting with an attestor selected generates a real BN254 UltraHonk proof over the
+        rwa_reserve_coherence circuit (see /api/prove/rwa-coherence) — coherent/ratio-tier are bound inside the
+        proof rather than being a bare server-computed boolean. Leaving the attestor unset falls back to the
+        legacy server-computed path. Settlement certificates remain HMAC-signed API records, not court-recognized
+        instruments by themselves. See docs/COVENANT_CONTINUUM.md and docs/CIRCUITS.md for the full design and
+        stated limitations.
       </p>
     </div>
   );

@@ -212,9 +212,14 @@ impl CovenantComplianceBridge {
             return Err(BridgeError::InvalidProof);
         }
 
-        let settlement_hash = public_inputs.get(1).unwrap();
+        // Public inputs layout (matches buildPublicInputs in src/lib/contracts.ts):
+        //   [0] = settlement_hash (nullifier)  [1] = tier_bytes
+        //   [2] = sender_commitment             [3] = view_key_hash
+        // Fixed July 4 2026 — see covenant_settlement's initiate_settlement()
+        // for the full explanation of the same indexing bug.
+        let settlement_hash = public_inputs.get(0).unwrap();
         let sender_commitment = public_inputs.get(2).unwrap();
-        let tier_bytes = public_inputs.get(3).unwrap();
+        let tier_bytes = public_inputs.get(1).unwrap();
         let compliance_tier = tier_bytes.to_array()[31] as u32;
 
         let min_tier: u32 = env.storage().persistent().get(&K_MIN_TIER).unwrap_or(1);

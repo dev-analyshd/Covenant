@@ -87,9 +87,16 @@ const proveRateLimit = rateLimit({
   message: { error: "Too many proof requests from this IP — please wait before retrying" },
 });
 
+// GENERAL_RATE_LIMIT env var overrides the default (useful for dev/test runs).
+const _rawGeneralLimit = Number(process.env.GENERAL_RATE_LIMIT);
+const GENERAL_MAX =
+  Number.isFinite(_rawGeneralLimit) && _rawGeneralLimit > 0 && Number.isInteger(_rawGeneralLimit) && _rawGeneralLimit <= 100000
+    ? _rawGeneralLimit
+    : 150; // Default: 150 requests per IP per 15 minutes
+
 const generalRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 150,
+  max: GENERAL_MAX,
   standardHeaders: "draft-8",
   legacyHeaders: false,
   keyGenerator: getClientIp,

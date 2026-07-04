@@ -52,10 +52,10 @@ export { DEMO_PUBLIC } from "./constants";
 // ── Contract IDs — read from VITE_ env vars; fall back to testnet deployment ──
 // Override in .env: VITE_CONTRACT_COVENANT_REGISTRY=C... etc.
 export const CONTRACTS = {
-  ultrahonk_verifier:        "CBMVKC3DZ3FUZNIE56UXXKNK22UK2VLDJ7SXFTQU2NK7TUQMQDMGVKTS",
-  covenant_registry:          "CCKB5BMHXNYOEGU34GUGJMHLVJOGDVBANQ7OJKQLLWD3M3YOMPFYMZSZ",
-  covenant_settlement:        "CCDGTWXIMU3KUKL6EHWDQNO5AGIVFLJPHZEOUXHZNUF27ZVHFZ3TXELH",
-  covenant_compliance_bridge: "CBTSIBAVVXH4OXDQKKDNDBSG4LRILLRRXW6R6RZEDBND7LS7BD2VG5QP",
+  ultrahonk_verifier:        "CAQSDMUGELYKLJ6NMUUFQ25HQX2SQBXQGOBGCPT2IA7QDJDEKT5PFO2P",
+  covenant_registry:          "CBCWUVMETGDUM2YX7ZKTYSZTEEC2WLL6CVQYKLNIJOM5ENUJYWAYNLE2",
+  covenant_settlement:        "CDPIY7XSIPBLM3VBWNOW7T4Y5PCPK36UPMM3B2IC6UZTN2TCEKTELLZP",
+  covenant_compliance_bridge: "CA4UDOEOPWXYPU4VXVYL2UHJ3TK6F5FIEFPNOXTNLR4HD3DYGTEHNUBC",
 } as const;
 
 export type ContractIds = typeof CONTRACTS;
@@ -356,8 +356,11 @@ export async function initiateSettlement(params: {
   //   pi1 (index 1) = tierBytes       — bound by verifier sumcheck
   //   index 2       = senderCommitment
   //   index 3       = viewKeyHash     — also passed as the standalone view_key_hash arg
-  // NOTE: covenant_settlement.rs reads index 1 as the settlement dedup key (a
-  // pre-existing contract-side mismatch; fix requires contract redeployment).
+  // Fixed July 4 2026: covenant_settlement.rs (and covenant_compliance_bridge.rs)
+  // previously read index 1 as the settlement dedup key and index 3 as the tier —
+  // meaning the dedup key was just the 1-byte tier and compliance_tier was read
+  // from view_key_hash's last byte. Both contracts were redeployed with the
+  // correct index 0/1 mapping; this layout below now matches on-chain reads.
   const publicInputs = buildPublicInputs({
     nullifier: params.settlementHash,
     tier: params.tier,

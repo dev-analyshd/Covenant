@@ -17,3 +17,5 @@
 - [BN254 G2 generator gotcha](covenant-g2-generator-gotcha.md) — hand-verified G2_GEN hex had c0/c1 swapped, silently broke all pairing checks; always derive curve constants from a real library, never eyeball hex.
 - [Synthesizing external research into a project](synthesizing-external-research.md) — when asked to extract novel ideas from a foreign spec, separate portable mechanism from its framing/cosmology, and label conjecture vs. implemented.
 - [Covenant Noir toolchain quirks](covenant-noir-toolchain.md) — poseidon2::hash doesn't compile on Noir 1.0.0-beta.9 (use poseidon2_permutation); .nr files must be pure ASCII; older circuits were never actually compiled.
+- [Testing rate-limited APIs locally](rate-limited-api-testing.md) — heavy test scripts trip an API's own per-IP rate limits; add a dev-only env override per limiter rather than disabling limits in code.
+- [Regulator-session-gated test scripts](regulator-session-test-gotcha.md) — a test hitting an auth-gated route without logging in first looks like an app bug but is a test-script gap; always log in / mint the session before asserting on the route.

@@ -73,8 +73,8 @@ function loadContractIds() {
   } catch { /* fall through to hardcoded defaults */ }
   // Current testnet deployment (July 4 2026 — corrected G2_GEN)
   return {
-    registry:   "CCKB5BMHXNYOEGU34GUGJMHLVJOGDVBANQ7OJKQLLWD3M3YOMPFYMZSZ",
-    settlement: "CCDGTWXIMU3KUKL6EHWDQNO5AGIVFLJPHZEOUXHZNUF27ZVHFZ3TXELH",
+    registry:   "CBCWUVMETGDUM2YX7ZKTYSZTEEC2WLL6CVQYKLNIJOM5ENUJYWAYNLE2",
+    settlement: "CDPIY7XSIPBLM3VBWNOW7T4Y5PCPK36UPMM3B2IC6UZTN2TCEKTELLZP",
   };
 }
 

@@ -183,9 +183,17 @@ impl CovenantSettlement {
             return Err(SettlementError::InvalidProof);
         }
 
-        let settlement_hash = public_inputs.get(1).unwrap();
+        // Public inputs layout (matches buildPublicInputs in src/lib/contracts.ts):
+        //   [0] = settlement_hash (nullifier)  [1] = tier_bytes
+        //   [2] = sender_commitment             [3] = view_key_hash
+        // Fixed July 4 2026: this previously read indices 1/3, which meant the
+        // "settlement hash" used for dedup was actually the 1-byte tier value
+        // (causing every second same-tier settlement to false-positive as a
+        // duplicate) and "compliance_tier" was read from the view_key_hash's
+        // last byte instead of the real tier.
+        let settlement_hash = public_inputs.get(0).unwrap();
         let sender_commitment = public_inputs.get(2).unwrap();
-        let tier_bytes = public_inputs.get(3).unwrap();
+        let tier_bytes = public_inputs.get(1).unwrap();
         let compliance_tier = tier_bytes.to_array()[31] as u32;
 
         let min_tier: u32 = env.storage().persistent().get(&K_MIN_TIER).unwrap_or(1);
@@ -297,8 +305,9 @@ impl CovenantSettlement {
                 return Err(SettlementError::InvalidProof);
             }
 
-            let settlement_hash = inputs.get(1).unwrap();
-            let tier_bytes = inputs.get(3).unwrap();
+            // See initiate_settlement() for the index-layout note (fixed July 4 2026).
+            let settlement_hash = inputs.get(0).unwrap();
+            let tier_bytes = inputs.get(1).unwrap();
             let compliance_tier = tier_bytes.to_array()[31] as u32;
 
             if compliance_tier < min_tier { return Err(SettlementError::InsufficientTier); }

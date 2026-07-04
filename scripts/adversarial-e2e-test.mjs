@@ -19,14 +19,23 @@ function randomHex(bytes) {
     .join("");
 }
 
-async function post(path, body) {
+async function post(path, body, token) {
+  const headers = { "Content-Type": "application/json" };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
   const res = await fetch(`${BASE}${path}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify(body),
   });
   const json = await res.json().catch(() => null);
   return { status: res.status, json };
+}
+
+// Regulator routes require a session token minted via POST /regulator/login.
+// In dev, ALLOW_DEV_AUTH_BYPASS=true lets login succeed without REGULATOR_API_KEY.
+async function regulatorLogin() {
+  const res = await post("/regulator/login", { regulatorId: "FCA-UK", jurisdictions: ["UK"] });
+  return res.json?.token || null;
 }
 
 async function get(path) {
@@ -289,6 +298,9 @@ async function run() {
   // ── EXPORT — SAR/STR ─────────────────────────────────────────────────────
   console.log("\n== Regulatory Export (SAR/STR) ==");
   {
+    const regToken = await regulatorLogin();
+    check("regulator login issues a session token", !!regToken, regToken);
+
     const settlements = [
       {
         settlementId: "STL-1",
@@ -305,11 +317,11 @@ async function run() {
         timestamp: new Date().toISOString(),
       },
     ];
-    const sar = await post("/export/sar", { settlements, regulatorId: "FCA-UK" });
+    const sar = await post("/export/sar", { settlements, regulatorId: "FCA-UK" }, regToken);
     check("SAR export returns json+csv+xml", !!sar.json?.json && !!sar.json?.csv && !!sar.json?.xml, sar.json);
     check("SAR never includes raw addresses (privacyNote present)", sar.json?.json?.transactions?.every((t) => t.privacyNote), sar.json);
 
-    const str = await post("/export/str", { settlements, threshold: 1000 });
+    const str = await post("/export/str", { settlements, threshold: 1000 }, regToken);
     check(
       "STR filters to only reportable settlements (>= threshold or tier>=4)",
       str.json?.reportableCount === 1,
@@ -317,12 +329,16 @@ async function run() {
     );
 
     // Adversarial: non-array settlements -> 400
-    const badSettlements = await post("/export/sar", { settlements: "not-an-array" });
+    const badSettlements = await post("/export/sar", { settlements: "not-an-array" }, regToken);
     check("non-array settlements -> 400", badSettlements.status === 400, badSettlements.json);
 
     // Adversarial: empty settlements array should not crash, averageTier = N/A
-    const empty = await post("/export/sar", { settlements: [] });
+    const empty = await post("/export/sar", { settlements: [] }, regToken);
     check("empty settlements array handled gracefully", empty.status === 200 && empty.json?.json?.summary?.averageTier === "N/A", empty.json);
+
+    // Adversarial: no session token at all -> 401
+    const noAuth = await post("/export/sar", { settlements });
+    check("SAR export without regulator session -> 401", noAuth.status === 401, noAuth.json);
   }
 
   // ── RATE LIMITING / PAYLOAD SIZE (light touch, avoid tripping real limiter) ─

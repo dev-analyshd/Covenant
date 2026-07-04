@@ -23,7 +23,173 @@
       "travelRuleCompleted": true,
       "vasp": "TestVASP",
       "proofHash": "218ab5037daa31ebfce8fad7b21cc1c4e0864b3c8ad0a88c2a7f45ec48fef940"
+    },
+    {
+      "id": "ASP-F0A335092A055F63",
+      "commitmentHash": "1c62b8af5dce2e8e00a15221609695d14265d264ba19001128dd04efb07b11be",
+      "asset": "XLM",
+      "amountBand": "0–1K",
+      "privacySetSize": 3,
+      "timestamp": "2026-07-04T17:40:14.232Z",
+      "travelRuleRequired": false,
+      "travelRuleCompleted": true,
+      "vasp": "TestVASP",
+      "proofHash": "233efeca9e6f20eb48c244d7f328da5bd1de4a691bd8b8a650e7d16c36cbeb76"
+    },
+    {
+      "id": "ASP-6F8CC765836C0A25",
+      "commitmentHash": "1bcd3f42956a5966ed7783764a0ac5bcdba728531a8b4e9f61b3d0b89ed09cb7",
+      "asset": "XLM",
+      "amountBand": "0–1K",
+      "privacySetSize": 4,
+      "timestamp": "2026-07-04T17:41:38.886Z",
+      "travelRuleRequired": false,
+      "travelRuleCompleted": true,
+      "vasp": "TestVASP",
+      "proofHash": "2c84bb141d6a0f448da0a25774d639c84d97ee368710ad848832bb354dab7cc8"
+    },
+    {
+      "id": "ASP-E29ADF0A7D6E0162",
+      "commitmentHash": "099d40a16c3b91d07e802c268977b74e1897977b3d0875717e2b4543a9359746",
+      "asset": "XLM",
+      "amountBand": "0–1K",
+      "privacySetSize": 5,
+      "timestamp": "2026-07-04T18:01:18.684Z",
+      "travelRuleRequired": false,
+      "travelRuleCompleted": true,
+      "vasp": "TestVASP",
+      "proofHash": "04e55e6a7bb880aaf95f97dfb424936a1587e6e74db1fddabf1164449bb76079"
+    },
+    {
+      "id": "ASP-05D17D9BA3A94131",
+      "commitmentHash": "216447824330037b331bff875847b6a303d1d28e16fe43481ff921ae00aaaf77",
+      "asset": "XLM",
+      "amountBand": "0–1K",
+      "privacySetSize": 6,
+      "timestamp": "2026-07-04T18:02:02.605Z",
+      "travelRuleRequired": false,
+      "travelRuleCompleted": true,
+      "vasp": "TestVASP",
+      "proofHash": "0a5aac99248efc26b0fe873786b2c254fbd966da3a098455560911715ed0bb8c"
+    },
+    {
+      "id": "ASP-6A4781A493782870",
+      "commitmentHash": "089376d0bfc059db929e56cd62768d01b6c6b4d183b6e077c5d9d92f021f3393",
+      "asset": "XLM",
+      "amountBand": "0–1K",
+      "privacySetSize": 7,
+      "timestamp": "2026-07-04T18:05:00.797Z",
+      "travelRuleRequired": false,
+      "travelRuleCompleted": true,
+      "vasp": "TestVASP",
+      "proofHash": "0396a6a9c95849db644e8ab064cf39c60bd216302dc2b39edd69cd1e8b7dea40"
+    },
+    {
+      "id": "ASP-1492BFEF53D4979B",
+      "commitmentHash": "2f07dd5151256cc41fa347c72ce1f15d4c7d17ea4f05ee61c28539fec9f85033",
+      "asset": "USDC",
+      "amountBand": "1K–10K",
+      "privacySetSize": 8,
+      "timestamp": "2026-07-04T18:05:43.458Z",
+      "travelRuleRequired": true,
+      "travelRuleCompleted": true,
+      "vasp": "CovenantDemo",
+      "proofHash": "7b613b6ef2e2a53b0a3611f4817e2c37784c6af386fbe243000282f2b30f9e3e"
+    },
+    {
+      "id": "ASP-B5EE3497B2DBEE34",
+      "commitmentHash": "0e08bb3a05f22f59e96ab5cc79d7a729ba1247b7592469e0e32e15e49dd5790b",
+      "asset": "USDC",
+      "amountBand": "0–1K",
+      "privacySetSize": 9,
+      "timestamp": "2026-07-04T18:05:43.466Z",
+      "travelRuleRequired": false,
+      "travelRuleCompleted": true,
+      "vasp": "Self",
+      "proofHash": "0279cde5256565b16694da03acbb4ec067f59d14f965c69c6b8120dfc1d6efc0"
+    },
+    {
+      "id": "ASP-EDDBAF2E36B78B9B",
+      "commitmentHash": "10c72766569d3d085e448fbbe23710a3d8844fbe7780acaa6fa152b2784a83b1",
+      "asset": "USDC",
+      "amountBand": "1K–10K",
+      "privacySetSize": 10,
+      "timestamp": "2026-07-04T18:06:57.017Z",
+      "travelRuleRequired": true,
+      "travelRuleCompleted": true,
+      "vasp": "CovenantDemo",
+      "proofHash": "a509af384ccda374157de3c90e99d4aa5f0ad3319d761213f1038544d996e830"
+    },
+    {
+      "id": "ASP-D85CADE532BB4AEB",
+      "commitmentHash": "1382545c2a1eb363c57d8169f80720e0b909674b7dde9678f364713dded4cb9e",
+      "asset": "USDC",
+      "amountBand": "0–1K",
+      "privacySetSize": 11,
+      "timestamp": "2026-07-04T18:06:57.024Z",
+      "travelRuleRequired": false,
+      "travelRuleCompleted": true,
+      "vasp": "Self",
+      "proofHash": "43923a637f7e7e49a1b04b944e3483ca5eb845c51f2f1f7dc1d2647046ac20fa"
+    },
+    {
+      "id": "ASP-E1C42097282DA14E",
+      "commitmentHash": "11441b7b1784592e931302fbe3009c4762ffcfe2c6b7481ec1f7436c67b7390f",
+      "asset": "USDC",
+      "amountBand": "1K–10K",
+      "privacySetSize": 12,
+      "timestamp": "2026-07-04T18:07:30.445Z",
+      "travelRuleRequired": true,
+      "travelRuleCompleted": true,
+      "vasp": "CovenantDemo",
+      "proofHash": "ee4dfb5d738fa254746ef60f79bdece3ed33a331d1275ac076e61a94df0d06ba"
+    },
+    {
+      "id": "ASP-DDBF3AC84E4C79FF",
+      "commitmentHash": "20b69ccd2e232da4a85c8320b88cac892c7d188f2e278a7c5c0e241090bf23fd",
+      "asset": "USDC",
+      "amountBand": "0–1K",
+      "privacySetSize": 13,
+      "timestamp": "2026-07-04T18:07:30.451Z",
+      "travelRuleRequired": false,
+      "travelRuleCompleted": true,
+      "vasp": "Self",
+      "proofHash": "6b05a496e02c41464c32fb2767a6621394e455d11595134bff468d04e2b7bb9c"
     }
   ],
-  "withdrawals": []
+  "withdrawals": [
+    {
+      "id": "WDR-93092A9E3CF89EFA",
+      "depositId": "ASP-1492BFEF53D4979B",
+      "membershipProof": "2e447c938122e74417e0f5ceaace5b0b09c0b3f050370683e0bf654a591e4b62",
+      "asset": "USDC",
+      "amountBand": "1K–10K",
+      "timestamp": "2026-07-04T18:05:43.484Z",
+      "recipientVasp": "Counterparty VASP",
+      "travelRuleExchange": true,
+      "privacySetSize": 8
+    },
+    {
+      "id": "WDR-E125E46DFFCC893B",
+      "depositId": "ASP-EDDBAF2E36B78B9B",
+      "membershipProof": "2865cf25968c8e2cd4ab359f7d7c04587bbb8299629456efffb18fa663ae8a0e",
+      "asset": "USDC",
+      "amountBand": "1K–10K",
+      "timestamp": "2026-07-04T18:06:57.045Z",
+      "recipientVasp": "Counterparty VASP",
+      "travelRuleExchange": true,
+      "privacySetSize": 10
+    },
+    {
+      "id": "WDR-39F99C6B8E22C123",
+      "depositId": "ASP-E1C42097282DA14E",
+      "membershipProof": "0a0f636a36b03a9afc6a82db9c2df952dc2f58187dfb812cc1bea7742da10ee6",
+      "asset": "USDC",
+      "amountBand": "1K–10K",
+      "timestamp": "2026-07-04T18:07:30.470Z",
+      "recipientVasp": "Counterparty VASP",
+      "travelRuleExchange": true,
+      "privacySetSize": 12
+    }
+  ]
 }
