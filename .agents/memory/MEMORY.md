@@ -16,3 +16,4 @@
 - [Covenant wallet connection](covenant-wallet.md) — Auto-connects demo account on startup; DEMO_PUBLIC centralized in constants.ts; modal has Escape+ARIA; disconnect returns to demo not fully-disconnected.
 - [BN254 G2 generator gotcha](covenant-g2-generator-gotcha.md) — hand-verified G2_GEN hex had c0/c1 swapped, silently broke all pairing checks; always derive curve constants from a real library, never eyeball hex.
 - [Synthesizing external research into a project](synthesizing-external-research.md) — when asked to extract novel ideas from a foreign spec, separate portable mechanism from its framing/cosmology, and label conjecture vs. implemented.
+- [Covenant Noir toolchain quirks](covenant-noir-toolchain.md) — poseidon2::hash doesn't compile on Noir 1.0.0-beta.9 (use poseidon2_permutation); .nr files must be pure ASCII; older circuits were never actually compiled.

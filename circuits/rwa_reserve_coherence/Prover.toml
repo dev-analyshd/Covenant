@@ -1,0 +1,66 @@
+# ============================================================================
+# Covenant — rwa_reserve_coherence Circuit: Prover.toml
+# ============================================================================
+# This file provides example private witness inputs for 'nargo execute'.
+#
+# USAGE:
+#   nargo execute witness      # generate the witness
+#   bb prove -b target/rwa_reserve_coherence.json -w target/witness.gz -o proof.bin
+#   bb verify -k vk.bin -p proof.bin
+#
+# IMPORTANT: trusted_attestor_root below is the pre-computed Poseidon2 Merkle
+# root for the all-zero sibling path with the given attestation_hash and
+# issuer_secret. In production this root comes from the custodian/auditor's
+# on-chain attestation registry, updated after each new attestation batch —
+# the same governance pattern compliance_credential uses for its issuer root.
+#
+# To compute the correct root for different inputs, run:
+#   nargo test   # which exercises poseidon2_merkle_root internally
+# and adjust trusted_attestor_root to match your computed leaf + path + indices.
+#
+# See docs/CIRCUITS.md (Circuit 3) for the full specification.
+# ============================================================================
+
+# ── Private inputs ───────────────────────────────────────────────────────────
+# reserve_balance: exact reserve balance backing the instrument (private)
+reserve_balance = "115"
+
+# face_value: exact face value of the instrument (private)
+face_value = "100"
+
+# attestation_hash: Poseidon2 hash of the custodian/auditor's signed attestation document
+attestation_hash = "987654321"
+
+# issuer_secret: instrument issuer's unique secret (fresh randomness per instrument)
+issuer_secret = "111111111"
+
+# attestation_path: Merkle sibling path (32 siblings). All zeros = test/demo mode.
+# In production: real path from the custodian/auditor's attestation Merkle tree
+attestation_path = [
+    "0", "0", "0", "0", "0", "0", "0", "0",
+    "0", "0", "0", "0", "0", "0", "0", "0",
+    "0", "0", "0", "0", "0", "0", "0", "0",
+    "0", "0", "0", "0", "0", "0", "0", "0"
+]
+
+# attestation_indices: direction bits (0=current on left, 1=current on right)
+attestation_indices = [
+    "0", "0", "0", "0", "0", "0", "0", "0",
+    "0", "0", "0", "0", "0", "0", "0", "0",
+    "0", "0", "0", "0", "0", "0", "0", "0",
+    "0", "0", "0", "0", "0", "0", "0", "0"
+]
+
+# ── Public inputs ─────────────────────────────────────────────────────────────
+# trusted_attestor_root: the Merkle root corresponding to attestation_path above,
+# computed for attestation_hash=987654321, issuer_secret=111111111, zero path.
+trusted_attestor_root = "0x1c419b254a27f4b2608f4993017e1c88f0931b8f8febee074853202a48c0a9d1"
+
+# instrument_id: binds this proof to one registered RWA instrument
+instrument_id = "7"
+
+# attestation_epoch: monotonic epoch/timestamp — a new attestation each re-attestation cycle
+attestation_epoch = "1750000000"
+
+# Expected outputs for this example (from test_main_full_circuit_coherent):
+#   coherent = true, ratio_tier = 2 (115% is in the 110%-125% band)

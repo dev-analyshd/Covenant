@@ -2,7 +2,9 @@
 
 ## Overview
 
-Covenant uses two Noir circuits compiled with the UltraHonk proving backend (Barretenberg 0.87.0). Both circuits use Poseidon2 hashing (Stellar Protocol 25 native host function) for Merkle tree operations.
+Covenant uses three Noir circuits compiled with the UltraHonk proving backend (Barretenberg 0.87.0). All circuits use Poseidon2 hashing (Stellar Protocol 25 native host function) for Merkle tree operations.
+
+**Compilation status**: `compliance_credential` and `private_settlement` are the specifications the browser/API provers (`wasm-prover.ts`, `prove.ts`) implement in TypeScript — they document intended circuit logic but have not been run through `nargo test` against the toolchain pinned in this repo (Noir 1.0.0-beta.9). `rwa_reserve_coherence` (Circuit 3, added July 4 2026) **has** been compiled and unit-tested against that exact toolchain — see its own status note below for a stdlib API correction this surfaced.
 
 ---
 
@@ -160,6 +162,93 @@ let tier_limit = match compliance_tier {
     _ => 0,
 };
 assert(amount <= tier_limit);
+```
+
+---
+
+## Circuit 3: `rwa_reserve_coherence`
+
+**File**: `circuits/rwa_reserve_coherence/src/main.nr`
+**Added**: July 4 2026, as the ZK follow-up to the server-trusted `coherent` boolean in Covenant Continuum's RWA reserve-coherence registry (`artifacts/api-server/src/routes/rwa.ts`).
+**Purpose**: Proves a real-world-asset-backed instrument's reserve balance is attested by a trusted custodian/auditor, and derives a coherent/undercollateralized flag plus a banded reserve-ratio tier — without revealing the exact reserve balance or face value.
+**Status**: Circuit only — **not yet wired** into `wasm-prover.ts` / `prove.ts` / the API server or the on-chain `UltraHonkVerifier`. `coherent` in the live RWA registry is still a server-computed boolean today. This circuit is compiled and unit-tested (`nargo test`, 7 passing tests; `nargo compile` and `nargo execute` against `Prover.toml` both verified) but integrating it into the real proving pipeline is a separate, larger scope item.
+
+### Private Inputs
+
+| Input | Type | Description |
+|-------|------|-------------|
+| `reserve_balance` | `u64` | Exact reserve balance backing the instrument |
+| `face_value` | `u64` | Exact face value of the instrument |
+| `attestation_hash` | `Field` | Poseidon2 hash of the custodian/auditor's signed attestation document |
+| `issuer_secret` | `Field` | Instrument issuer's unique secret (fresh randomness per instrument) |
+| `attestation_path` | `[Field; 32]` | Merkle path for the attestation leaf in the trusted attestor tree |
+| `attestation_indices` | `[u32; 32]` | Path direction indices |
+
+### Public Inputs
+
+| Input | Type | Description |
+|-------|------|-------------|
+| `trusted_attestor_root` | `Field` | Merkle root of the trusted custodian/auditor set |
+| `instrument_id` | `Field` | Binds this proof to one registered RWA instrument |
+| `attestation_epoch` | `u64` | Monotonic epoch/timestamp — a fresh value each re-attestation cycle |
+
+### Outputs (public)
+
+| Output | Type | Description |
+|--------|------|-------------|
+| `instrument_nullifier` | `Field` | `poseidon2(issuer_secret, instrument_id, attestation_epoch)` — prevents replaying a stale attestation as fresh |
+| `coherent` | `bool` | `true` iff `reserve_balance >= face_value` (>= 100% reserved) |
+| `reserve_commitment` | `Field` | `poseidon2(issuer_secret, reserve_balance, face_value)` — binds the exact private figures for regulator selective disclosure |
+| `ratio_tier` | `u32` | Banded reserve-ratio bucket, 0–4 — **never the exact ratio** |
+
+### Reserve Ratio Bands
+
+Mirrors `bandReserveRatio()` in `artifacts/api-server/src/routes/rwa.ts` exactly — keeping these two in sync is required or the on-chain proof and the API's displayed band would disagree.
+
+| Band | Range (basis points) | Meaning |
+|------|----------------------|---------|
+| 0 | < 10000 (< 100%) | Undercollateralized |
+| 1 | 10000–10999 (100%–110%) | Minimally reserved |
+| 2 | 11000–12499 (110%–125%) | Adequately reserved |
+| 3 | 12500–14999 (125%–150%) | Well reserved |
+| 4 | >= 15000 (>= 150%) | Overcollateralized |
+
+### Constraints
+
+```noir
+// C1: Attestation is from a trusted custodian/auditor
+let attestation_leaf = poseidon2_hash2(attestation_hash, issuer_secret);
+assert(poseidon2_merkle_root(attestation_leaf, attestation_path, attestation_indices) == trusted_attestor_root);
+
+// C2: Face value and reserve balance are sane, non-zero, bounded
+assert(face_value > 0);
+assert(reserve_balance <= 1_000_000_000_000_000);
+assert(face_value <= 1_000_000_000_000_000);
+
+// C3: Reserve ratio computed in-circuit (basis points)
+let ratio_bps: u32 = ((reserve_balance * 10000) / face_value) as u32;
+```
+
+### Stdlib API correction (found while building this circuit)
+
+The `poseidon2::hash([...])` free-function syntax used informally in this doc's "Poseidon2 Hashing" section below — and copied verbatim into `compliance_credential`/`private_settlement` — **does not compile** against Noir 1.0.0-beta.9's actual stdlib; `std::hash::poseidon2` is a private module in this compiler version. The only public entry point is the raw sponge permutation, `std::hash::poseidon2_permutation(state: [Field; 4], out_len: u32) -> [Field; N]`. `rwa_reserve_coherence` wraps this in local `poseidon2_hash2`/`poseidon2_hash3` helpers (pad to a 4-element state, permute, take limb 0) — an internal-consistency hash for this circuit's own Merkle tree/nullifier/commitment, not yet verified to bit-match the on-chain Soroban Poseidon2 host function. Whoever wires this circuit into real proving should re-verify (or replace) this hash construction against the actual host-function output first.
+
+### Proof Generation Commands
+
+```bash
+# Compile
+nargo compile
+
+# Run unit tests
+nargo test
+
+# Generate a witness from Prover.toml, then a proof
+nargo execute witness
+bb prove -b target/rwa_reserve_coherence.json -w target/witness.gz -o proof.bin
+
+# Verify locally
+bb write_vk -b target/rwa_reserve_coherence.json -o vk.bin
+bb verify -k vk.bin -p proof.bin
 ```
 
 ---

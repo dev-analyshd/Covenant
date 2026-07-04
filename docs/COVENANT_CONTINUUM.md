@@ -62,16 +62,22 @@ that the reserve actually exists. This is the same trust boundary Covenant
 already has for `/api/prove` and `/api/demo/sign` (a trusted server
 component), not a new or hidden one.
 
-**NEXT STEP (not built):** a `rwa_reserve_coherence` Noir circuit — same
-shape as `compliance_credential`, but the private witness is the actual
-reserve balance and a Merkle proof against a custodian/auditor attestation
-root, and the public output is just the `coherent` boolean and a
-`reserve_commitment`. This converts today's "trust the API" registration
-into "trust a ZK proof, verified on-chain by `UltraHonkVerifier`" — the exact
-upgrade path `compliance_credential` already took for KYC. Estimated effort:
-comparable to `private_settlement` (weeks, not days), since the interesting
-part is sourcing a trustworthy attestation root (custodian signature, audit
-firm attestation, oracle feed) to build the Merkle tree against — a business
+**UPDATE (July 4 2026) — circuit built, not yet wired:** `circuits/rwa_reserve_coherence/src/main.nr`
+now exists — same shape as `compliance_credential`: the private witness is
+the actual reserve balance/face value and a Merkle proof against a
+custodian/auditor attestation root; the public output is `coherent`, a
+banded `ratio_tier` (0-4, never the exact ratio), an `instrument_nullifier`,
+and a `reserve_commitment`. It compiles and passes 7 unit tests (`nargo test`)
+and produces a real witness against `Prover.toml` (`nargo execute`) — see
+`docs/CIRCUITS.md` (Circuit 3) for the full spec, including a stdlib API
+correction it surfaced (`poseidon2::hash` doesn't compile on Noir
+1.0.0-beta.9; the circuit uses the real `poseidon2_permutation` entry point
+instead). **What's still not done:** this circuit is not called from
+`wasm-prover.ts`/`prove.ts`, the API server has no route that generates a
+real proof for it, and `UltraHonkVerifier` has no verification key for it —
+`coherent` in the live RWA registry is still the server-computed boolean
+described above. Wiring it in is the exact upgrade path `compliance_credential`
+already took for KYC, and remains a business
 integration problem, not a circuit-complexity one.
 
 ---
@@ -210,6 +216,6 @@ rather than duplicated.
 |---|---|---|
 | RWA reserve-coherence registry (banded, tiered, dormancy-gated) | **Built** | `artifacts/api-server/src/routes/rwa.ts`, `src/pages/RWA.tsx` |
 | Cross-Reality Settlement Certificates (3 modes, jurisdiction matrix) | **Built** | same module, `POST /api/rwa/certificate` |
-| ZK circuit for real (not server-trusted) reserve coherence | Next step | not started |
+| ZK circuit for real (not server-trusted) reserve coherence | **Circuit built, unwired** | `circuits/rwa_reserve_coherence/`, `docs/CIRCUITS.md` (Circuit 3) |
 | Sponsored Genesis generalized to RWA issuers | Speculation, depends on Nexus §3 | not started |
 | Emergent behavior / adversarial-AI / value-evolution governance frameworks | Out of scope | Covenant has no native model/validator/token for these to govern |
