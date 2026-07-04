@@ -8,6 +8,7 @@ import {
 import { explorerTx, shortKey } from "../lib/stellar";
 import { CONTRACTS } from "../lib/contracts";
 import type { SettlementRecord } from "../lib/store";
+import { retrieveCredentialSecret } from "../lib/prover";
 
 const ASSETS = ["XLM", "USDC", "EURC", "PYUSD"];
 
@@ -79,7 +80,19 @@ export default function Settlements() {
   const exceedsLimit = amountNum > limit && limit !== Infinity;
 
   const handleSubmit = async () => {
-    await submit(activeTier);
+    const activeCredential = credentials[0];
+    if (!activeCredential) {
+      await submit(activeTier);
+      return;
+    }
+    try {
+      const stored = await retrieveCredentialSecret(activeCredential.id);
+      await submit(activeTier, activeCredential.nullifier, stored?.secret);
+    } catch {
+      // Fall back to nullifier-only if the secret can't be decrypted (e.g. wrong passphrase);
+      // submit() will surface a clear error rather than silently using a zeroed nullifier.
+      await submit(activeTier, activeCredential.nullifier);
+    }
   };
 
   return (
