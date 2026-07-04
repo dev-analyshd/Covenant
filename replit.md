@@ -227,8 +227,9 @@ Known pre-existing test-script limitations (not code bugs):
 Install dependencies (first time or after pulling):
 ```bash
 pnpm install
-cd artifacts/api-server && pnpm install && pnpm run build && cd ../..
 ```
+
+This installs all workspace packages (root frontend, `artifacts/*`, `lib/*`) in one shot. No separate `cd` into sub-packages needed — `pnpm-workspace.yaml` covers them all.
 
 Two workflows must be running:
 - **Start application** — `PORT=5000 BASE_PATH=/ API_PORT=3000 pnpm run dev` (frontend, Vite, port 5000)
