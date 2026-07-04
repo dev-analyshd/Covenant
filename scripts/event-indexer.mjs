@@ -51,13 +51,52 @@ const HORIZON_URL = process.env.HORIZON_URL ?? (
 );
 
 // Contract IDs from env or testnet defaults
-const CONTRACT_REGISTRY = process.env.CONTRACT_REGISTRY
-  ?? process.env.VITE_CONTRACT_REGISTRY
-  ?? "CDGVCDVWUZSCO4AIE34RVOEV7GUMZYGS7WN7PIJMZF5GN3K7WI3NZ7NJ";
+// Contract IDs — read from env first, then from public/contract-ids.json, then
+// fall back to the current deployed testnet IDs. Update contract-ids.json after
+// every redeploy so this script picks up new IDs without code changes.
+function loadContractIds() {
+  if (process.env.CONTRACT_REGISTRY && process.env.CONTRACT_SETTLEMENT) {
+    return {
+      registry: process.env.CONTRACT_REGISTRY,
+      settlement: process.env.CONTRACT_SETTLEMENT,
+    };
+  }
+  try {
+    const jsonPath = new URL("../public/contract-ids.json", import.meta.url);
+    const parsed = JSON.parse(fs.readFileSync(jsonPath, "utf8"));
+    if (parsed?.contracts?.covenant_registry && parsed?.contracts?.covenant_settlement) {
+      return {
+        registry: parsed.contracts.covenant_registry,
+        settlement: parsed.contracts.covenant_settlement,
+      };
+    }
+  } catch { /* fall through to hardcoded defaults */ }
+  // Current testnet deployment (July 4 2026 — corrected G2_GEN)
+  return {
+    registry:   "CCKB5BMHXNYOEGU34GUGJMHLVJOGDVBANQ7OJKQLLWD3M3YOMPFYMZSZ",
+    settlement: "CCDGTWXIMU3KUKL6EHWDQNO5AGIVFLJPHZEOUXHZNUF27ZVHFZ3TXELH",
+  };
+}
 
-const CONTRACT_SETTLEMENT = process.env.CONTRACT_SETTLEMENT
-  ?? process.env.VITE_CONTRACT_SETTLEMENT
-  ?? "CCDELZD24MZDQY4U7IA6MR5PLQVQXMVVAG4RX6RHWTD57U7YRH42VF35";
+const { registry: CONTRACT_REGISTRY, settlement: CONTRACT_SETTLEMENT } = loadContractIds();
+
+// Network/contract-id consistency guard — warn if contract-ids.json network
+// doesn't match the active --network flag so operators notice mis-targeting.
+try {
+  const jsonPath = new URL("../public/contract-ids.json", import.meta.url);
+  const parsed = JSON.parse(fs.readFileSync(jsonPath, "utf8"));
+  const fileNetwork = parsed?.network;
+  if (fileNetwork && fileNetwork !== network) {
+    const msg = `Network mismatch: contract-ids.json declares '${fileNetwork}' but indexer running with --network ${network}`;
+    if (network === "mainnet") {
+      // Hard abort on mainnet: wrong contract IDs means indexing nothing useful
+      console.error(`[event-indexer] ERROR: ${msg}. Update public/contract-ids.json with mainnet IDs before indexing mainnet.`);
+      process.exit(1);
+    } else {
+      console.warn(`[event-indexer] WARN: ${msg}. Proceeding with file IDs.`);
+    }
+  }
+} catch { /* file may not exist */ }
 
 const EVENT_LOG_PATH = process.env.EVENT_LOG_PATH ?? "./data/events.ndjson";
 const POLL_INTERVAL_MS = parseInt(process.env.POLL_INTERVAL_MS ?? "5000", 10);

@@ -106,6 +106,33 @@ if [[ "${BALANCE_INT}" -lt 500 ]]; then
   exit 1
 fi
 
+
+# ── Step 1b: Verify Stellar Protocol 26 on mainnet ───────────────────────────
+# BN254 host functions (bn254_pairing_check, bn254_g1_add, bn254_g1_scalar_mul)
+# are only available from Protocol 26. Deploying before validators upgrade means
+# every contract invoke will fail with a "HostError: WasmVm: unknown host fn" error.
+echo ""
+echo "→ Checking Stellar mainnet protocol version..."
+PROTOCOL_VERSION=$(curl -s "${HORIZON_URL}/ledgers?order=desc&limit=1" | python3 -c "
+import sys, json
+d = json.load(sys.stdin)
+records = d.get('_embedded', {}).get('records', [])
+if records:
+    print(records[0].get('protocol_version', 0))
+else:
+    print(0)
+" 2>/dev/null || echo "0")
+
+echo "  Current protocol version: ${PROTOCOL_VERSION}"
+if [[ "${PROTOCOL_VERSION}" -lt 26 ]]; then
+  echo "❌ ABORT: Stellar mainnet is on Protocol ${PROTOCOL_VERSION}."
+  echo "   Covenant contracts require Protocol 26 for BN254 host functions."
+  echo "   Monitor validator voting at: https://dashboard.stellar.org"
+  echo "   Deploy only after Protocol 26 reaches ≥67% validator adoption."
+  exit 1
+fi
+echo "  ✓ Protocol ${PROTOCOL_VERSION} — BN254 host functions available"
+
 echo ""
 echo "→ Final confirmation: type 'DEPLOY MAINNET' to proceed."
 read -r CONFIRM

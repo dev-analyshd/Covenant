@@ -21,8 +21,16 @@
 import { Router } from "express";
 import { requireApiKey } from "../middleware/auth.js";
 import { createHmac, createCipheriv, createDecipheriv, randomBytes } from "crypto";
+import fs from "fs";
+import path from "path";
 
 const router = Router();
+
+// ── Disk-backed TR exchange store ────────────────────────────────────────────
+// TR exchanges survive server restarts. Uses the same atomic write-to-tmp +
+// rename pattern as asp.ts to prevent corrupt files on crash.
+const TR_STORE_PATH = process.env.TR_STORE_PATH
+  ?? path.join(process.cwd(), "data", "tr-exchanges.json");
 
 // ── Counterparty VASPs — secrets loaded from environment (#11) ──────────────
 // Shared secrets MUST be set via environment variables in production.
@@ -97,8 +105,68 @@ const COUNTERPARTY_VASPS = {
   },
 };
 
-// ── In-memory TR exchange ledger ────────────────────────────────────────────
-const trExchanges = new Map<string, TravelRuleExchange>();
+// ── Startup warning for placeholder public keys ──────────────────────────────
+// Public keys are used to identify counterparty VASPs in TR audit logs.
+// Placeholder values don't break crypto (messages use sharedSecret for AES),
+// but they mean audit logs carry no verifiable VASP identity. Set real BIC/LEI-
+// linked public keys via env vars before going to production.
+const VASP_PK_WARNINGS: string[] = [];
+for (const [id, vasp] of Object.entries({
+  "meridian-bank":    { pk: process.env.VASP_PK_MERIDIAN, envKey: "VASP_PK_MERIDIAN" },
+  "atlas-financial":  { pk: process.env.VASP_PK_ATLAS,    envKey: "VASP_PK_ATLAS" },
+  "pacific-vasp":     { pk: process.env.VASP_PK_PACIFIC,  envKey: "VASP_PK_PACIFIC" },
+  "nordex-exchange":  { pk: process.env.VASP_PK_NORDEX,   envKey: "VASP_PK_NORDEX" },
+})) {
+  if (!vasp.pk) VASP_PK_WARNINGS.push(`${vasp.envKey} not set — ${id} will use placeholder public key`);
+}
+if (VASP_PK_WARNINGS.length > 0) {
+  const prefix = process.env.NODE_ENV === "production" ? "WARN [production]" : "INFO [dev]";
+  for (const w of VASP_PK_WARNINGS) console.warn(`[vasp] ${prefix}: ${w}`);
+}
+
+// ── Disk-backed TR exchange ledger ───────────────────────────────────────────
+// Load persisted exchanges from disk on startup.
+let trExchanges = new Map<string, TravelRuleExchange>();
+
+try {
+  fs.mkdirSync(path.dirname(TR_STORE_PATH), { recursive: true });
+  if (fs.existsSync(TR_STORE_PATH)) {
+    const raw = fs.readFileSync(TR_STORE_PATH, "utf8");
+    const parsed = JSON.parse(raw) as { exchanges?: [string, TravelRuleExchange][] };
+    if (Array.isArray(parsed.exchanges)) {
+      trExchanges = new Map(parsed.exchanges);
+      console.info(`[vasp] TR exchange store loaded from disk: ${trExchanges.size} exchanges`);
+    }
+  }
+} catch (err) {
+  console.warn("[vasp] Could not load TR store from disk — starting fresh", err);
+}
+
+// Atomic persist: write to .tmp then rename to avoid corrupt files on crash.
+// PII HANDLING: The `ivms101` field contains plaintext originator/beneficiary
+// PII (names, accounts, countries). It is stripped before writing to disk.
+// The encrypted payload (encryptedPayload + iv + payloadHmac) is retained —
+// authorized parties can still decrypt it with the bilateral shared secret.
+// File permissions are set to 0600 (owner-read-write only) on every write.
+function persistTrStore(): void {
+  const tmp = TR_STORE_PATH + ".tmp";
+  try {
+    const sanitized: Array<[string, Omit<TravelRuleExchange, "ivms101">]> =
+      Array.from(trExchanges.entries()).map(([k, ex]) => {
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        const { ivms101: _pii, ...safe } = ex;
+        return [k, safe];
+      });
+    fs.writeFileSync(tmp, JSON.stringify({ exchanges: sanitized }, null, 2), { encoding: "utf8", mode: 0o600 });
+    fs.renameSync(tmp, TR_STORE_PATH);
+    // Enforce strict permissions on the destination file too (rename preserves tmp's mode on most systems,
+    // but chmod explicitly ensures correctness regardless of umask).
+    try { fs.chmodSync(TR_STORE_PATH, 0o600); } catch { /* non-fatal */ }
+  } catch (err) {
+    console.error("[vasp] TR store disk write failed", err);
+    try { fs.unlinkSync(tmp); } catch { /* ignore */ }
+  }
+}
 
 interface IVMS101Person {
   name: { nameIdentifier: { primaryIdentifier: string; secondaryIdentifier: string; nameIdentifierType: string } };
@@ -338,6 +406,7 @@ router.post("/vasp/tr/initiate", requireApiKey, (req, res) => {
     ivms101,
   };
   trExchanges.set(txId, exchange);
+  persistTrStore();
 
   // Simulate counterparty VASP response after their processing time
   setTimeout(() => {
@@ -348,7 +417,7 @@ router.post("/vasp/tr/initiate", requireApiKey, (req, res) => {
     ex.respondedAt = new Date().toISOString();
     ex.counterpartyResponse = {
       status: approved ? "approved" : "rejected",
-      reason: approved ? undefined : `Amount $${amount} exceeds auto-approval limit. Manual review required.`,
+      reason: approved ? undefined : `Amount ${amount} exceeds auto-approval limit. Manual review required.`,
       beneficiaryConfirmation: approved ? randomBytes(16).toString("hex") : undefined,
       respondedBy: vasp.name,
       timestamp: new Date().toISOString(),
@@ -358,6 +427,7 @@ router.post("/vasp/tr/initiate", requireApiKey, (req, res) => {
       ex.completedAt = new Date().toISOString();
       ex.status = "completed";
     }
+    persistTrStore();
   }, vasp.responseTimeMs);
 
   res.json({
@@ -420,6 +490,7 @@ router.post("/vasp/tr/respond", requireApiKey, (req, res) => {
       timestamp: new Date().toISOString(),
     };
   }
+  persistTrStore();
 
   res.json({
     exchangeId,

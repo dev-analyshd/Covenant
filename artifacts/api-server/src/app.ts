@@ -12,6 +12,11 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const app: Express = express();
 
+// ── Trust proxy — required for accurate IP-based rate limiting behind Replit /
+//    Nginx / any reverse proxy. Without this, req.ip is always the proxy's IP
+//    and all requests count against the same rate-limit bucket.
+app.set("trust proxy", 1);
+
 // ── Security headers ─────────────────────────────────────────────────────────
 app.use(helmet({
   contentSecurityPolicy: false,   // API-only server, no HTML served
