@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import express, { type Express } from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -42,25 +43,34 @@ app.use(
 // In production set CORS_ORIGIN to your deployed frontend domain(s).
 // Comma-separated for multiple origins: "https://app.example.com,https://staging.example.com"
 // Development default allows localhost:5000 and the Replit preview domain.
+//
+// BUGFIX (Render/production): the built index.html loads its module script and
+// CSS with `crossorigin`, so browsers attach an Origin header even though the
+// request is same-origin. The old logic threw a 500 on any origin outside the
+// allowlist — with CORS_ORIGIN unset the app served a blank page (assets 500).
+// Same-origin requests are now allowed unconditionally; cross-origin requests
+// still require the allowlist / *.replit.app / *.replit.dev.
 const rawCorsOrigins = process.env.CORS_ORIGIN ?? "http://localhost:5000";
 const allowedOrigins = rawCorsOrigins
   .split(",")
   .map((o) => o.trim())
   .filter(Boolean);
 
-app.use(
-  cors({
-    origin: (origin, callback) => {
-      // Allow requests with no origin (curl, health checks, same-origin)
-      if (!origin) return callback(null, true);
-      if (allowedOrigins.includes(origin)) return callback(null, true);
-      // Also allow any *.replit.app / *.replit.dev for Replit previews
-      if (/\.replit\.(app|dev)$/.test(origin)) return callback(null, true);
-      callback(new Error(`CORS: origin '${origin}' not allowed`));
-    },
-    credentials: true,
-  }),
-);
+const corsDelegate: cors.CorsOptionsDelegate = (req, callback) => {
+  const origin = req.headers.origin as string | undefined;
+  if (!origin) return callback(null, { origin: true, credentials: true });
+  // Same-origin request (behind Render/Replit proxies with trust proxy = 1,
+  // req.protocol honours X-Forwarded-Proto, so this is https on Render).
+  const selfOrigin = `${req.protocol}://${req.get("host")}`;
+  if (origin === selfOrigin) return callback(null, { origin: true, credentials: true });
+  if (allowedOrigins.includes(origin)) return callback(null, { origin: true, credentials: true });
+  // Also allow any *.replit.app / *.replit.dev for Replit previews
+  if (/\.replit\.(app|dev)$/.test(origin)) return callback(null, { origin: true, credentials: true });
+  // Unknown origin: reject via CORS headers (do NOT 500 the whole request).
+  return callback(null, { origin: false });
+};
+
+app.use(cors(corsDelegate));
 
 // ── Body parsing — 100 kb limit prevents DoS via huge payloads ───────────────
 app.use(express.json({ limit: "100kb" }));
@@ -123,10 +133,28 @@ app.use("/api", generalRateLimit);
 app.use("/api", router);
 
 // ── Static frontend (production only) ────────────────────────────────────────
-// In production the Vite build output lands at dist/public (repo root).
+// In production the Vite build output lands at <repo>/dist/public.
 // The API server is the only process, so it serves both the API and the SPA.
+//
+// Path resolution: from the bundled artifacts/api-server/dist/index.mjs the
+// repo root is THREE levels up — not two. The old "../../dist/public" resolved
+// to <repo>/artifacts/dist/public which never exists, so every Render/Docker
+// deployment 404'd at "/" while /api/health still returned 200.
 if (process.env.NODE_ENV === "production") {
-  const staticDir = path.resolve(__dirname, "../../dist/public");
+  const candidates = [
+    path.resolve(__dirname, "../../../dist/public"), // bundle (dist/) or source (src/)
+    path.resolve(process.cwd(), "dist/public"),      // Docker WORKDIR / repo root
+    path.resolve(__dirname, "../../dist/public"),    // legacy fallback
+  ];
+  const staticDir =
+    candidates.find((d) => fs.existsSync(path.join(d, "index.html"))) ??
+    candidates[0];
+  if (!fs.existsSync(path.join(staticDir, "index.html"))) {
+    logger.warn(
+      { staticDir },
+      "Frontend bundle not found — serving API only. Did `pnpm run build` run?",
+    );
+  }
   app.use(express.static(staticDir));
   app.get("/{*path}", (_req, res) => {
     res.sendFile(path.join(staticDir, "index.html"));
