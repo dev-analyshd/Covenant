@@ -3,18 +3,18 @@ services:
     name: covenant
     runtime: docker
     region: oregon
+    plan: free
+    branch: main
+    # Redeploy on every push to main, so the Blueprint stays in sync.
+    autoDeployTrigger: commit
 
     dockerfilePath: ./Dockerfile
+    # Build context must be the repo root: the Dockerfile copies the whole
+    # workspace (frontend + api-server) and installs via pnpm workspaces.
+    dockerContext: .
 
-    # VITE_ vars are baked into the frontend bundle at image build time.
-    # Override here if you redeploy contracts or switch to mainnet.
-    dockerBuildArgs:
-      VITE_STELLAR_NETWORK: testnet
-      VITE_CONTRACT_ULTRAHONK_VERIFIER: CAURSBIA5JVEZTRDN2OATBLMQUUTNEDFKJUDHUB5KBDKF3JCGCT67VYW
-      VITE_CONTRACT_REGISTRY: CDGVCDVWUZSCO4AIE34RVOEV7GUMZYGS7WN7PIJMZF5GN3K7WI3NZ7NJ
-      VITE_CONTRACT_SETTLEMENT: CCDELZD24MZDQY4U7IA6MR5PLQVQXMVVAG4RX6RHWTD57U7YRH42VF35
-      VITE_CONTRACT_BRIDGE: CCHOTPRBSC52QENAQ7KTZN6BMYZG4JD3JOZ7GXPUVIA5X2LVF6QT3JP2
-
+    # Render injects PORT=10000 into Docker services; the image is built to
+    # listen there too (see Dockerfile), so no port detection guesswork.
     healthCheckPath: /api/health
 
     envVars:
@@ -22,8 +22,10 @@ services:
       - key: STELLAR_SECRET
         sync: false          # SAWLPNNYGPLCLYO5PPUCW5MHQ6EYCBONVLASEH3GENWP276OSTJNGKXQ (testnet)
 
+      # Optional now: same-origin requests are always allowed, so the app serves
+      # correctly with this unset. Set it only to allow extra cross-origin apps.
       - key: CORS_ORIGIN
-        sync: false          # paste your Render URL here after first deploy
+        sync: false
 
       - key: API_KEY
         sync: false          # openssl rand -hex 32
@@ -34,9 +36,27 @@ services:
       - key: REGULATOR_API_KEY
         sync: false          # openssl rand -hex 32
 
+      # ── Frontend build-time config ─────────────────────────────────────────
+      # Render passes env vars to `docker build` as build args, and the
+      # Dockerfile declares matching ARG/ENV, so these are baked into the
+      # bundle. Override here if you redeploy contracts or switch to mainnet.
+      - key: VITE_STELLAR_NETWORK
+        value: testnet
+      - key: VITE_CONTRACT_ULTRAHONK_VERIFIER
+        value: CAURSBIA5JVEZTRDN2OATBLMQUUTNEDFKJUDHUB5KBDKF3JCGCT67VYW
+      - key: VITE_CONTRACT_REGISTRY
+        value: CDGVCDVWUZSCO4AIE34RVOEV7GUMZYGS7WN7PIJMZF5GN3K7WI3NZ7NJ
+      - key: VITE_CONTRACT_SETTLEMENT
+        value: CCDELZD24MZDQY4U7IA6MR5PLQVQXMVVAG4RX6RHWTD57U7YRH42VF35
+      - key: VITE_CONTRACT_BRIDGE
+        value: CCHOTPRBSC52QENAQ7KTZN6BMYZG4JD3JOZ7GXPUVIA5X2LVF6QT3JP2
+
       # ── Runtime config (non-secret) ─────────────────────────────────────────
       - key: NODE_ENV
         value: production
+
+      - key: PORT
+        value: "10000"
 
       - key: PROVE_RATE_LIMIT
         value: "10"
@@ -64,9 +84,9 @@ services:
       - key: VASP_SECRET_NORDEX
         sync: false
 
-    # ── Persistent disk — upgrade to a paid Render plan to enable ────────────
-    # Uncomment the block below to mount a disk at /app/data so credentials,
-    # ASP deposits, and the audit log survive redeploys.
+    # ── Persistent disk — not available on the free plan ─────────────────────
+    # Without it, data written to /app/data is lost on each redeploy/restart.
+    # Upgrade the plan to starter and uncomment:
     #
     # disk:
     #   name: covenant-data

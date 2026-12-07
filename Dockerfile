@@ -7,7 +7,10 @@
 # ── Stage 1: builder ─────────────────────────────────────────────────────────
 FROM node:22-alpine AS builder
 
-RUN corepack enable && corepack prepare pnpm@11.9.0 --activate
+# Install pnpm directly instead of via corepack: corepack on Alpine can stall on
+# an interactive download prompt or fail on npm registry key rotation, which
+# breaks non-interactive CI builds like Render's.
+RUN npm install -g pnpm@11.9.0
 
 WORKDIR /app
 
@@ -15,19 +18,19 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml* ./
 RUN pnpm install --frozen-lockfile
 
-# ── Copy all source AFTER root install (keeps the install layer cached) ──────
+# ── Copy all source AFTER the install layer (keeps it cached) ────────────────
 COPY . .
 
-# ── API server deps — installed here so pnpm sees the full workspace tree ───
-# Uses --no-frozen-lockfile because the api-server has no separate lockfile.
-RUN cd artifacts/api-server && pnpm install --no-frozen-lockfile
+# The root install is a pnpm workspace install, so it already covers
+# artifacts/api-server (including esbuild for its bundle).
 
 # ── Build the API server bundle ───────────────────────────────────────────────
 RUN cd artifacts/api-server && pnpm run build
 
 # ── Build the Vite frontend ───────────────────────────────────────────────────
-# VITE_ vars are baked into the JS bundle at build time.
-# Override at image build time via --build-arg if switching contracts or network.
+# VITE_ vars are baked into the JS bundle at build time. Render passes service
+# env vars to `docker build` as build args, so the ARG defaults below are only
+# fallbacks; override via render.yaml envVars or --build-arg.
 ARG VITE_STELLAR_NETWORK=testnet
 ARG VITE_CONTRACT_ULTRAHONK_VERIFIER=CAURSBIA5JVEZTRDN2OATBLMQUUTNEDFKJUDHUB5KBDKF3JCGCT67VYW
 ARG VITE_CONTRACT_REGISTRY=CDGVCDVWUZSCO4AIE34RVOEV7GUMZYGS7WN7PIJMZF5GN3K7WI3NZ7NJ
@@ -61,18 +64,20 @@ COPY --from=builder /app/dist/public ./dist/public
 # Mount a Docker volume here to survive container restarts:
 #   docker run -v covenant_data:/app/data ...
 #   (Render: uncomment the disk: block in render.yaml)
-RUN mkdir -p /app/data && chown node:node /app/data
+# /app/artifacts also holds the replay-prevention store next to the bundle.
+RUN mkdir -p /app/data && chown -R node:node /app/data /app/artifacts
 
 # Run as non-root
 USER node
 
+# Render injects PORT (default 10000) for Docker services and health-checks it.
 ENV NODE_ENV=production \
-    PORT=8080 \
+    PORT=10000 \
     CREDENTIAL_STORE_PATH=/app/data/credentials.json \
     AUDIT_LOG_PATH=/app/data/audit.log \
     ASP_STORE_PATH=/app/data/asp-store.json
 
-EXPOSE 8080
+EXPOSE 10000
 
 ENTRYPOINT ["/sbin/tini", "--"]
 CMD ["node", "--enable-source-maps", "artifacts/api-server/dist/index.mjs"]
