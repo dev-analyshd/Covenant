@@ -74,6 +74,12 @@ export default defineConfig({
         "**/.git/**",
         "**/.local/share/pnpm/**",
         "**/pnpm-store/**",
+        // Runtime JSON stores written by the API server live inside the project
+        // root; without this every deposit/settlement write triggers a Vite full
+        // reload and wipes all in-memory app state.
+        "**/artifacts/api-server/data/**",
+        "**/artifacts/api-server/dist/**",
+        "**/dist/**",
       ],
       usePolling: false,
     },

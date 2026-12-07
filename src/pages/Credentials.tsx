@@ -1,5 +1,6 @@
 import { useCovenantStore } from "../lib/store";
 import { useCredentialStore, TIER_LIMITS, PROOF_STEPS } from "../lib/credentialStore";
+import { computeTier } from "../lib/wasm-prover";
 import { ProofGenerationPanel } from "../components/shared/ProofGenerationPanel";
 import {
   FileBadge, Shield, CheckCircle2, Clock, AlertTriangle,
@@ -113,7 +114,9 @@ export default function Credentials() {
     setField, generate, reset,
   } = useCredentialStore();
 
-  const predictedTier = Math.max(1, Math.min(5, Math.ceil((100 - riskScore) / 20)));
+  // Must match the tier the proving path actually issues (computeTier),
+  // otherwise the form previews a different tier than the credential gets.
+  const predictedTier = computeTier(riskScore);
   const tier = TIER_LIMITS[predictedTier];
 
   const handleGenerate = async () => {

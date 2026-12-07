@@ -275,7 +275,7 @@ function hexToU8(hex: string): Uint8Array {
   return out;
 }
 
-function computeTier(riskScore: number): number {
+export function computeTier(riskScore: number): number {
   if (riskScore <= 10) return 5;
   if (riskScore <= 25) return 4;
   if (riskScore <= 50) return 3;
