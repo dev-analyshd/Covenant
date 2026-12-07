@@ -246,9 +246,14 @@ async function buildSorobanTx(
 
   if (usingDemo) {
     // Demo mode: sign via API server — signing key stays server-side only.
-    const apiBase = typeof window !== "undefined"
-      ? `${window.location.protocol}//${window.location.hostname}:${import.meta.env.VITE_API_PORT ?? 3000}`
-      : "http://localhost:3000";
+    // Single-container deployments (Render/Docker) serve the SPA and the API
+    // from the same origin, so this MUST stay relative — hardcoding :3000 made
+    // every demo-signed transaction fail on the deployed site. VITE_API_PORT is
+    // only for split-origin setups (e.g. Vite dev on 21115 + API on 21116).
+    const apiPort = import.meta.env.VITE_API_PORT;
+    const apiBase = apiPort && typeof window !== "undefined"
+      ? `${window.location.protocol}//${window.location.hostname}:${apiPort}`
+      : "";
     const resp = await fetch(`${apiBase}/api/demo/sign`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -513,9 +518,14 @@ export async function regulatorAuditOnChain(params: {
 
   let signedXdr: string;
   if (usingDemo) {
-    const apiBase = typeof window !== "undefined"
-      ? `${window.location.protocol}//${window.location.hostname}:${import.meta.env.VITE_API_PORT ?? 3000}`
-      : "http://localhost:3000";
+    // Single-container deployments (Render/Docker) serve the SPA and the API
+    // from the same origin, so this MUST stay relative — hardcoding :3000 made
+    // every demo-signed transaction fail on the deployed site. VITE_API_PORT is
+    // only for split-origin setups (e.g. Vite dev on 21115 + API on 21116).
+    const apiPort = import.meta.env.VITE_API_PORT;
+    const apiBase = apiPort && typeof window !== "undefined"
+      ? `${window.location.protocol}//${window.location.hostname}:${apiPort}`
+      : "";
     const resp = await fetch(`${apiBase}/api/demo/sign`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

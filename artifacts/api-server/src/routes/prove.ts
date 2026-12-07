@@ -37,18 +37,34 @@ import { getActiveAttestors, computeAttestorRoot } from "../lib/attestorRegistry
 
 const router = Router();
 
-// ── Production SRS guard ─────────────────────────────────────────────────────
+// ── SRS guard ────────────────────────────────────────────────────────────────
 // The deployed UltraHonkVerifier uses a τ=1 "identity" SRS (VK_G₂ = G₂
 // generator) — proofs built against it carry zero cryptographic security
-// (see replit.md "Testnet SRS identity (τ=1)"). That is acceptable for a
-// testnet demo but must never silently ship to a production deployment. This
-// blocks proof generation outright when NODE_ENV=production unless a real
-// trusted-setup SRS has been wired in via TRUSTED_SETUP_COMPLETE=true.
+// (see replit.md "Testnet SRS identity (τ=1)"). That is acceptable for the
+// testnet demo this app deploys to, but must never silently ship to mainnet.
+//
+// The gate is therefore keyed on the configured Stellar network, not on
+// NODE_ENV: every container runs with NODE_ENV=production, so a NODE_ENV gate
+// blocked proving on the deployed testnet demo itself. Mainnet still requires
+// a completed trusted-setup ceremony (TRUSTED_SETUP_COMPLETE=true).
+function isPublicStellarNetwork(): boolean {
+  const network = (
+    process.env.STELLAR_NETWORK ??
+    process.env.VITE_STELLAR_NETWORK ??
+    "testnet"
+  ).toLowerCase();
+  return network === "public" || network === "mainnet" || network === "pubnet";
+}
+
 function blockIfInsecureProductionSRS(req: any, res: any, next: any): void {
-  if (process.env.NODE_ENV === "production" && process.env.TRUSTED_SETUP_COMPLETE !== "true") {
+  if (
+    process.env.NODE_ENV === "production" &&
+    isPublicStellarNetwork() &&
+    process.env.TRUSTED_SETUP_COMPLETE !== "true"
+  ) {
     res.status(503).json({
       error:
-        "Proof generation disabled in production: the deployed verifier still uses the τ=1 testnet SRS " +
+        "Proof generation disabled on a public network: the deployed verifier still uses the τ=1 testnet SRS " +
         "(no real trusted setup). A Powers-of-Tau ceremony must be completed and TRUSTED_SETUP_COMPLETE=true " +
         "set before proofs can be trusted on mainnet.",
     });
@@ -56,7 +72,8 @@ function blockIfInsecureProductionSRS(req: any, res: any, next: any): void {
   }
   next();
 }
-router.use(blockIfInsecureProductionSRS);
+// NOTE: applied per proving route only. It used to be router.use(), which also
+// 503'd /api/verify, /api/credential/* and /api/issuer-root in production.
 
 // ── Field element constants (BN254 scalar, 32-byte big-endian) ────────────────
 // These match Noir's Field literal encoding: `0 as Field` = 32 zero bytes, etc.
@@ -290,7 +307,7 @@ function getTrustedIssuers(): Record<string, Buffer> {
 // Proof generation is resource-intensive; unauthenticated access enables DoS
 // and allows anyone to register arbitrary credentials without authorization.
 // ─────────────────────────────────────────────────────────────────────────────
-router.post("/prove/credential", requireApiKey, async (req, res) => {
+router.post("/prove/credential", blockIfInsecureProductionSRS, requireApiKey, async (req, res) => {
   try {
     const { kycProvider, riskScore, sourceOfFunds, country, credentialSecret } = req.body;
 
@@ -416,7 +433,7 @@ router.post("/prove/credential", requireApiKey, async (req, res) => {
 // ─────────────────────────────────────────────────────────────────────────────
 // POST /api/prove/settlement — requires API key
 // ─────────────────────────────────────────────────────────────────────────────
-router.post("/prove/settlement", requireApiKey, async (req, res) => {
+router.post("/prove/settlement", blockIfInsecureProductionSRS, requireApiKey, async (req, res) => {
   try {
     const { fromAsset, toAsset, amount, complianceNullifier, credentialSecret, recipientCommitmentSeed } = req.body;
 
@@ -680,7 +697,7 @@ export function buildRwaCoherenceProof(params: RwaCoherenceProveParams) {
 // BN254 proof pattern, using the attestor registry in place of the issuer
 // registry.
 // ─────────────────────────────────────────────────────────────────────────────
-router.post("/prove/rwa-coherence", requireApiKey, async (req, res) => {
+router.post("/prove/rwa-coherence", blockIfInsecureProductionSRS, requireApiKey, async (req, res) => {
   try {
     const { attestorName, reserveBalance, faceValue, instrumentId, issuerSecret } = req.body;
 

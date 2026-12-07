@@ -34,6 +34,39 @@ function extractBearer(req: Request): string | null {
   return null;
 }
 
+/**
+ * First-party browser request detection.
+ *
+ * In local development the Vite dev-server proxy injects API_KEY into every
+ * /api request coming from the SPA (see vite.config.ts). The production
+ * container has no such proxy: the same Express server serves both the SPA and
+ * the API, so browser calls arrive with no Authorization header and would all
+ * 401 — breaking credential issuance, settlements, ASP and RWA flows.
+ *
+ * Treat a request as first-party when the browser itself labels it
+ * same-origin (`Sec-Fetch-Site` is a forbidden header page JS cannot set) or
+ * when Origin/Referer resolves to this server's own host. This only grants the
+ * same access the SPA already has through the dev proxy — admin and regulator
+ * routes are untouched and still require their own keys.
+ */
+function isFirstPartyBrowserRequest(req: Request): boolean {
+  const secFetchSite = req.headers["sec-fetch-site"];
+  if (typeof secFetchSite === "string" && secFetchSite === "same-origin") return true;
+
+  const host = req.get("host");
+  if (!host) return false;
+
+  for (const raw of [req.headers.origin, req.headers.referer]) {
+    if (typeof raw !== "string" || raw.length === 0) continue;
+    try {
+      if (new URL(raw).host === host) return true;
+    } catch {
+      // malformed Origin/Referer — ignore and fall through
+    }
+  }
+  return false;
+}
+
 export function requireApiKey(req: Request, res: Response, next: NextFunction): void {
   const apiKey = process.env.API_KEY;
   if (!apiKey) {
@@ -45,6 +78,13 @@ export function requireApiKey(req: Request, res: Response, next: NextFunction): 
     return;
   }
   const provided = extractBearer(req);
+  // Same-origin SPA calls carry no key in a single-container deployment; let
+  // them through the same way the dev proxy does. An explicitly supplied but
+  // wrong key is still rejected.
+  if (!provided && isFirstPartyBrowserRequest(req)) {
+    next();
+    return;
+  }
   if (!provided || provided !== apiKey) {
     auditLog("api_auth_failure", { ip: req.ip, path: req.path });
     res.status(401).json({ error: "Unauthorized — valid API key required (Authorization: Bearer <key>)" });

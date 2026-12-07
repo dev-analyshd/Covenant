@@ -61,6 +61,12 @@ services:
       - key: PROVE_RATE_LIMIT
         value: "10"
 
+      # The SRS guard (artifacts/api-server/src/routes/prove.ts) allows the
+      # τ=1 testnet SRS only while the configured network is testnet. Set this
+      # to public/mainnet only after a real trusted setup exists.
+      - key: STELLAR_NETWORK
+        value: testnet
+
       # Data paths inside the container (see volume mount note below)
       - key: CREDENTIAL_STORE_PATH
         value: /app/data/credentials.json
