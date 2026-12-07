@@ -3,7 +3,7 @@ services:
     name: covenant
     runtime: docker
     region: oregon
-    plan: free
+    plan: starter
     branch: main
     # Redeploy on every push to main, so the Blueprint stays in sync.
     autoDeployTrigger: commit
@@ -47,9 +47,9 @@ services:
       - key: VITE_CONTRACT_REGISTRY
         value: CDGVCDVWUZSCO4AIE34RVOEV7GUMZYGS7WN7PIJMZF5GN3K7WI3NZ7NJ
       - key: VITE_CONTRACT_SETTLEMENT
-        value: CCDELZD24MZDQY4U7IA6MR5PLQVQXMVVAG4RX6RHWTD57U7YRH42VF35
+        value: CCWK2SUIGI6KRNI5KZPUADGIYMVSQOX5AL3SUVEODPTQA7DQOYMX5AD5
       - key: VITE_CONTRACT_BRIDGE
-        value: CCHOTPRBSC52QENAQ7KTZN6BMYZG4JD3JOZ7GXPUVIA5X2LVF6QT3JP2
+        value: CC7JRYWWMRDZROKSK5USUJ446DH432OEYQDYSSU2BTJR6PGOEPKKLD4D
 
       # ── Runtime config (non-secret) ─────────────────────────────────────────
       - key: NODE_ENV
@@ -77,6 +77,12 @@ services:
       - key: ASP_STORE_PATH
         value: /app/data/asp-store.json
 
+      - key: RWA_STORE_PATH
+        value: /app/data/rwa-store.json
+
+      - key: NETTING_STORE_PATH
+        value: /app/data/netting-store.json
+
       # ── VASP secrets — optional, only needed for Travel Rule exchange ────────
       - key: VASP_SECRET_MERIDIAN
         sync: false
@@ -90,11 +96,8 @@ services:
       - key: VASP_SECRET_NORDEX
         sync: false
 
-    # ── Persistent disk — not available on the free plan ─────────────────────
-    # Without it, data written to /app/data is lost on each redeploy/restart.
-    # Upgrade the plan to starter and uncomment:
-    #
-    # disk:
-    #   name: covenant-data
-    #   mountPath: /app/data
-    #   sizeGB: 1
+    # ── Persistent disk — keeps /app/data across redeploys/restarts ──────────
+    disk:
+      name: covenant-data
+      mountPath: /app/data
+      sizeGB: 1

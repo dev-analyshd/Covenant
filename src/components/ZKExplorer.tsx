@@ -36,7 +36,7 @@ const CONTRACTS = [
   {
     name: "CovenantSettlement",
     address: "CCBD…5ODA",
-    fullAddress: "CCDELZD24MZDQY4U7IA6MR5PLQVQXMVVAG4RX6RHWTD57U7YRH42VF35",
+    fullAddress: "CCWK2SUIGI6KRNI5KZPUADGIYMVSQOX5AL3SUVEODPTQA7DQOYMX5AD5",
     color: "#10b981",
     desc: "ZK-gated SAC transfers with encrypted compliance trail and regulator audit portal",
     functions: [
@@ -49,7 +49,7 @@ const CONTRACTS = [
   {
     name: "CovenantComplianceBridge",
     address: "CDXX…RLBE",
-    fullAddress: "CCHOTPRBSC52QENAQ7KTZN6BMYZG4JD3JOZ7GXPUVIA5X2LVF6QT3JP2",
+    fullAddress: "CC7JRYWWMRDZROKSK5USUJ446DH432OEYQDYSSU2BTJR6PGOEPKKLD4D",
     color: "#f59e0b",
     desc: "Cross-currency settlement via Stellar DEX path payment with compliance enforcement",
     functions: [

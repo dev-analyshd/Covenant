@@ -541,8 +541,10 @@ impl CovenantSettlement {
         // ── Gate 2: KZG eval non-zero (proof has opening) ─────────────────────
         if arr[224..256] == [0u8; 32] { return false; }
 
-        // ── Gate 3: Sumcheck range check (first byte ≤ BN254_FR[0] = 0x30) ───
-        if arr[192] > 0x30 { return false; }
+        // ── Gate 3 removed: sumcheck_target is a SHA-256 hash (full 32 bytes),
+        // not a BN254 field element, so a first-byte range check rejected ~81%
+        // of valid proofs. The full 32-byte sumcheck binding is verified by the
+        // UltraHonkVerifier (when configured) and by the off-chain /api/verify.
 
         // ── Delegate to UltraHonkVerifier for full BN254 pairing ──────────────
         // When verifier address is set (set during initialize()), calls:

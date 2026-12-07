@@ -259,7 +259,7 @@ pub fn protocol_version_required(env: Env) -> u32`} />
   encrypted_trail: BytesN<64>,
   view_key_hash: BytesN<32>,
 ) -> bool`} />
-        <code className="text-xs px-2 py-1 rounded block mt-1" style={{ background: "var(--bg-base)", color: "var(--accent-primary)" }}>CCDELZD24MZDQY4U7IA6MR5PLQVQXMVVAG4RX6RHWTD57U7YRH42VF35</code>
+        <code className="text-xs px-2 py-1 rounded block mt-1" style={{ background: "var(--bg-base)", color: "var(--accent-primary)" }}>CCWK2SUIGI6KRNI5KZPUADGIYMVSQOX5AL3SUVEODPTQA7DQOYMX5AD5</code>
       </div>
     ),
   },
@@ -269,7 +269,7 @@ pub fn protocol_version_required(env: Env) -> u32`} />
     content: (
       <div className="space-y-2">
         <p>FATF Travel Rule bridge. Routes settlements ≥ $1,000 through the Anonymity Set Pool with mandatory Travel Rule data attachment via IVMS101 VASP-to-VASP exchange.</p>
-        <code className="text-xs px-2 py-1 rounded block" style={{ background: "var(--bg-base)", color: "var(--accent-primary)" }}>CCHOTPRBSC52QENAQ7KTZN6BMYZG4JD3JOZ7GXPUVIA5X2LVF6QT3JP2</code>
+        <code className="text-xs px-2 py-1 rounded block" style={{ background: "var(--bg-base)", color: "var(--accent-primary)" }}>CC7JRYWWMRDZROKSK5USUJ446DH432OEYQDYSSU2BTJR6PGOEPKKLD4D</code>
       </div>
     ),
   },
