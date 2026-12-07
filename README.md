@@ -1,15 +1,13 @@
 # Covenant — ZK Compliance Credentials on Stellar
 
 > **Privacy with Provable Compliance** — Zero-knowledge verified cross-border stablecoin settlements on Stellar  
-> 🏆 **Stellar Hacks: Real-World ZK · June 2026**
 
 [![Stellar Testnet](https://img.shields.io/badge/Stellar-Testnet%20Live-brightgreen?logo=stellar)](https://stellar.expert/explorer/testnet/account/GBYDMVBXNU7O2VIJBGTSSLBEQLBP4IHA54XFUJAOBDYZGP2BLRTOSE2V)
 [![Noir](https://img.shields.io/badge/Noir-1.0--beta.9-7c3aed?logo=github)](https://noir-lang.org/)
 [![Barretenberg](https://img.shields.io/badge/Barretenberg-0.87.0%20UltraHonk-6d28d9)](https://github.com/AztecProtocol/barretenberg)
 [![Soroban](https://img.shields.io/badge/Soroban-Protocol%2026-0ea5e9)](https://developers.stellar.org/docs/smart-contracts)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-
-> 📋 **For Judges**: See [SUBMISSION.md](SUBMISSION.md) for the complete judging write-up.  
+  
 > 🎥 **Demo**: [DEMO_SCRIPT.md](DEMO_SCRIPT.md) · **Live Account**: [Stellar Expert (Testnet)](https://stellar.expert/explorer/testnet/account/GBYDMVBXNU7O2VIJBGTSSLBEQLBP4IHA54XFUJAOBDYZGP2BLRTOSE2V)
 
 ---
