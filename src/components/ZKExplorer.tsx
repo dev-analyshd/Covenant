@@ -22,7 +22,7 @@ const CONTRACTS = [
   {
     name: "CovenantRegistry",
     address: "CBHH…4H2S",
-    fullAddress: "CDGVCDVWUZSCO4AIE34RVOEV7GUMZYGS7WN7PIJMZF5GN3K7WI3NZ7NJ",
+    fullAddress: "CAZV6LXUJILMUZM5AN5GO2Z4RZ6ZYA57GJGV4PQ5QC53SFFGGALJ2DRM",
     color: "#8b5cf6",
     desc: "Credential lifecycle management — nullifier tracking, tier storage, revocation",
     functions: [

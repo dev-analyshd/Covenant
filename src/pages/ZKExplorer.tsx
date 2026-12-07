@@ -240,7 +240,7 @@ const CONTRACT_ITEMS: AccordionItem[] = [
 pub fn update_issuer_root(env: Env, new_root: BytesN<32>) -> bool
 pub fn srs_is_testnet(env: Env) -> bool
 pub fn protocol_version_required(env: Env) -> u32`} />
-        <code className="text-xs px-2 py-1 rounded block mt-1" style={{ background: "var(--bg-base)", color: "var(--accent-primary)" }}>CDGVCDVWUZSCO4AIE34RVOEV7GUMZYGS7WN7PIJMZF5GN3K7WI3NZ7NJ</code>
+        <code className="text-xs px-2 py-1 rounded block mt-1" style={{ background: "var(--bg-base)", color: "var(--accent-primary)" }}>CAZV6LXUJILMUZM5AN5GO2Z4RZ6ZYA57GJGV4PQ5QC53SFFGGALJ2DRM</code>
       </div>
     ),
   },
